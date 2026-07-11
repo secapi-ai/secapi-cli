@@ -2808,6 +2808,25 @@ describe("CLI Special Situations commands", () => {
     assertNoSecretLeak(result.stdout, result.stderr)
   })
 
+  test("situations archive and underwriting commands use their public API routes", async () => {
+    const situationId = "sit_0123456789abcdef0123"
+
+    const archive = await runCli(["situations", "issues", "--limit", "12"], { env: auth })
+    const issue = await runCli(["situations", "issue", "--issue", "42"], { env: auth })
+    const underwrite = await runCli(["situations", "underwrite", "--situation-id", situationId], { env: auth })
+
+    expect(archive.status).toBe(0)
+    expect(issue.status).toBe(0)
+    expect(underwrite.status).toBe(0)
+    expect(requests).toHaveLength(3)
+    expect(requests.map((request) => request.path)).toEqual([
+      "/v1/situations/issues",
+      "/v1/situations/issues/42",
+      `/v1/situations/${situationId}/underwriting-pack`,
+    ])
+    expect(requests.every((request) => request.headers["x-api-key"] === "secapi_live_ENV_BACKED_AUTH")).toBe(true)
+  })
+
   test("situations watch dry-run previews a public monitor request without calling the API", async () => {
     const result = await runCli([
       "situations", "watch",

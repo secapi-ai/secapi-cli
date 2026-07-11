@@ -2012,7 +2012,7 @@ const COMMAND_HELP: Record<string, CommandHelp> = {
   },
   "situations watch": {
     usage: "secapi situations watch [--situation-ids <ids>] [--types <types>] [--tickers <tickers>] (--email <address> | --use-org-webhooks) [--name <name>]",
-    summary: "Create a durable Special Situations monitor using email or configured organization webhook fanout.",
+    summary: "Create a durable Special Situations monitor using email or an active organization webhook or stream target.",
     flags: ["--situation-ids <ids>", "--situation-id <id>", "--types <types>", "--subtypes <subtypes>", "--statuses <statuses>", "--tickers <tickers>", "--sectors <sectors>", "--email <address>", "--use-org-webhooks", "--name <name>"],
     examples: ["secapi situations watch --tickers AAPL,MSFT --types merger,tender_offer --use-org-webhooks", "secapi situations watch --situation-ids sit_9fbf8a06caf20f31bbed --email you@example.com"],
   },
