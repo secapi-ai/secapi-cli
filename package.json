@@ -1,6 +1,6 @@
 {
   "name": "@secapi/cli",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "SEC API CLI for SEC data shaped for investors and agents",
   "type": "module",
   "bin": {

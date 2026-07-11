@@ -134,6 +134,11 @@ beforeAll(() => {
           headers: { ...responseHeaders, "content-type": "text/csv; charset=utf-8" },
         })
       }
+      if (url.pathname.endsWith("/export")) {
+        return new Response("## Special Situation Brief\n\nSource-cited test brief.\n", {
+          headers: { ...responseHeaders, "content-type": "text/markdown; charset=utf-8" },
+        })
+      }
       if (url.pathname === "/v1/me" && request.headers.get("x-api-key") === "secapi_live_DOCTOR_ECHO_SECRET") {
         return Response.json({
           object: "error",
@@ -634,6 +639,7 @@ describe("CLI version and search commands", () => {
     const result = await runCli(["--version"])
 
     expect(result.status).toBe(0)
+    expect(packageJson.version).toBe("1.3.0")
     expect(result.stdout.trim()).toBe(packageJson.version)
     expect(result.stdout).not.toContain("SEC API CLI")
     expect(requests).toHaveLength(0)
@@ -2712,6 +2718,139 @@ describe("CLI bridge telegram validation (Phase 12)", () => {
     expect(result.stderr).toContain("--allowed-chat-id must be a number")
     assertNoSecretLeak(result.stdout, result.stderr)
     expect(requests).toHaveLength(0)
+  })
+})
+
+describe("CLI Special Situations commands", () => {
+  const auth = { SECAPI_API_KEY: "secapi_live_ENV_BACKED_AUTH" }
+
+  test("situations list calls the public REST endpoint with filters and response mode", async () => {
+    const result = await runCli([
+      "situations", "list",
+      "--types", "merger,tender_offer",
+      "--statuses", "announced",
+      "--tickers", "AAPL,MSFT",
+      "--forms", "SC 13D,DEFM14A",
+      "--enrich", "false",
+      "--limit", "10",
+      "--response-mode", "agent",
+    ], { env: auth })
+
+    expect(result.status).toBe(0)
+    expect(JSON.parse(result.stdout)).toEqual({ ok: true })
+    expect(requests).toHaveLength(1)
+    expect(requests[0]).toMatchObject({
+      method: "GET",
+      path: "/v1/situations",
+    })
+    expect(requests[0]?.headers["x-api-key"]).toBe("secapi_live_ENV_BACKED_AUTH")
+    expect(requests[0]?.searchParams).toMatchObject({
+      types: "merger,tender_offer",
+      statuses: "announced",
+      tickers: "AAPL,MSFT",
+      forms: "SC 13D,DEFM14A",
+      enrich: "false",
+      limit: "10",
+      response_mode: "agent",
+    })
+    assertNoSecretLeak(result.stdout, result.stderr)
+  })
+
+  test("situations export prints markdown from the public REST endpoint", async () => {
+    const result = await runCli(["situations", "export", "--situation-id", "sit_abc123"], { env: auth })
+
+    expect(result.status).toBe(0)
+    expect(result.stdout).toContain("## Special Situation Brief")
+    expect(result.stderr).toBe("")
+    expect(requests[0]?.path).toBe("/v1/situations/sit_abc123/export")
+    assertNoSecretLeak(result.stdout, result.stderr)
+  })
+
+  test("situations watch dry-run previews a public monitor request without calling the API", async () => {
+    const result = await runCli([
+      "situations", "watch",
+      "--tickers", "AAPL,MSFT",
+      "--types", "merger",
+      "--use-org-webhooks",
+      "--dry-run",
+    ], { env: auth })
+
+    expect(result.status).toBe(0)
+    expect(requests).toHaveLength(0)
+    const preview = JSON.parse(result.stdout)
+    expect(preview).toMatchObject({
+      object: "secapi_cli_dry_run",
+      command: "secapi situations watch",
+      mutates: true,
+      callsApi: false,
+      request: {
+        method: "POST",
+        path: "/v1/monitors",
+      },
+    })
+    expect(preview.request.body).toEqual({
+      name: "Special Situations watch",
+      query: "situations.watch",
+      searchMode: "situation",
+      filters: {
+        types: ["merger"],
+        tickers: ["AAPL", "MSFT"],
+      },
+      delivery: { type: "webhook", config: { organizationEventFanout: true } },
+    })
+    assertNoSecretLeak(result.stdout, result.stderr)
+  })
+
+  test("situations watch rejects invalid public contract values before fetching", async () => {
+    const invalidCommands = [
+      ["situations", "watch", "--situation-id", "sit_notcanonical", "--use-org-webhooks"],
+      ["situations", "watch", "--types", "not_a_situation", "--use-org-webhooks"],
+      ["situations", "watch", "--subtypes", "not_a_subtype", "--use-org-webhooks"],
+      ["situations", "watch", "--statuses", "active", "--use-org-webhooks"],
+      ["situations", "watch", "--types", "merger", "--email", "   "],
+      ["situations", "watch", "--types", "merger", "--email", "you@example.com", "--use-org-webhooks"],
+    ]
+
+    for (const command of invalidCommands) {
+      const result = await runCli(command, { env: auth })
+      expect(result.status).not.toBe(0)
+      expect(requests).toHaveLength(0)
+    }
+  })
+
+  test("situations watch accepts a canonical situation id", async () => {
+    const situationId = "sit_0123456789abcdef0123"
+    const result = await runCli([
+      "situations", "watch",
+      "--situation-id", situationId,
+      "--email", "you@example.com",
+    ], { env: auth })
+
+    expect(result.status).toBe(0)
+    expect(requests).toHaveLength(1)
+    expect(JSON.parse(requests[0]?.body ?? "{}")).toMatchObject({
+      searchMode: "situation",
+      filters: { situationIds: [situationId] },
+      delivery: { type: "email", config: { to: "you@example.com" } },
+    })
+  })
+
+  test("agent-context registers situations commands with accurate mutation and output metadata", async () => {
+    const result = await runCli(["agent-context"])
+
+    expect(result.status).toBe(0)
+    expect(requests).toHaveLength(0)
+    const payload = JSON.parse(result.stdout)
+    const situations = payload.commandGroups.find((group: { group: string }) => group.group === "situations")
+    expect(situations?.commands).toContain("secapi situations list [--types <types>] [--statuses <statuses>] [--tickers <tickers>] [--forms <forms>] [--enrich true|false] [--limit <n>]")
+    const watch = situations?.details.find((detail: { command: string }) => detail.command === "secapi situations watch")
+    expect(watch).toMatchObject({
+      auth: "api_key",
+      mutates: true,
+      requiredFlags: ["--situation-ids|--types|--tickers|--sectors|--statuses|--subtypes", "--email|--use-org-webhooks"],
+    })
+    const exported = situations?.details.find((detail: { command: string }) => detail.command === "secapi situations export")
+    expect(exported).toMatchObject({ output: "json_or_markdown" })
   })
 })
 

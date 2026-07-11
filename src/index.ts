@@ -715,6 +715,7 @@ const DRY_RUN_MUTATION_COMMANDS = new Set([
   "billing portal",
   "monitors create",
   "monitors delete",
+  "situations watch",
   "streams create",
   "webhooks create",
   "webhooks replay-delivery",
@@ -995,6 +996,80 @@ function factorResponseParams() {
 }
 
 type MacroCliResponseMode = "compact" | "standard" | "verbose" | "agent"
+type SituationCliResponseMode = "compact" | "standard" | "verbose" | "agent"
+
+// Public Special Situations monitor contract. The installed public SDK does not
+// yet export these structured-monitor schemas, so keep this narrow mirror here.
+const PUBLIC_SITUATION_TYPES = [
+  "merger", "tender_offer", "going_private", "spin_off", "divestiture",
+  "activist_campaign", "restructuring", "bankruptcy", "liquidation",
+  "strategic_review", "capital_return", "capital_raise", "spac", "delisting",
+  "relisting", "litigation", "management_change", "domicile_change",
+  "demutualization", "other",
+] as const
+const PUBLIC_SITUATION_SUBTYPES = [
+  "definitive", "preliminary", "unsolicited", "rumor_response", "scheme_of_arrangement", "spac_merger",
+  "self_tender", "third_party", "exchange_offer", "management_buyout", "sponsor_buyout", "squeeze_out",
+  "spin_off", "split_off", "carve_out_ipo", "asset_sale", "joint_venture", "carve_out",
+  "stake_disclosure", "proxy_contest", "cooperation_agreement", "settlement", "debt_for_equity_swap",
+  "out_of_court", "operational", "chapter_11", "chapter_7", "chapter_15", "administration", "prepackaged",
+  "emergence", "plan_of_liquidation", "dissolution", "formal_alternatives", "sale_process",
+  "buyback_authorization", "special_dividend", "recapitalization", "rights_offering", "public_offering",
+  "private_placement", "pipe", "atm_program", "ipo", "extension", "trust_liquidation", "forced", "voluntary",
+  "uplisting", "otc_relisting", "won", "lost", "settled", "ceo", "cfo", "chair", "board", "redomiciliation",
+] as const
+const PUBLIC_SITUATION_STATUSES = ["rumored", "announced", "pending", "completed", "terminated", "expired"] as const
+const CANONICAL_SITUATION_ID = /^sit_[a-f0-9]{20}$/
+const EMAIL_ADDRESS = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+
+type PublicSituationWatchFilters = {
+  situationIds?: string[]
+  types?: string[]
+  subtypes?: string[]
+  statuses?: string[]
+  tickers?: string[]
+  sectors?: string[]
+}
+
+function validatePublicSituationWatchFilters(filters: PublicSituationWatchFilters) {
+  const validateList = (flag: string, values: string[] | undefined, max: number, allowed?: readonly string[]) => {
+    if (!values) return
+    if (values.length > max) throw new Error(`${flag} accepts at most ${max} values`)
+    for (const value of values) {
+      if (allowed && !allowed.includes(value)) {
+        throw new Error(`${flag} must contain only: ${allowed.join(", ")}`)
+      }
+    }
+  }
+
+  validateList("--situation-ids", filters.situationIds, 50)
+  for (const id of filters.situationIds ?? []) {
+    if (!CANONICAL_SITUATION_ID.test(id)) {
+      throw new Error("--situation-ids must contain canonical situation ids (sit_ followed by 20 lowercase hexadecimal characters)")
+    }
+  }
+  validateList("--types", filters.types, 50, PUBLIC_SITUATION_TYPES)
+  validateList("--subtypes", filters.subtypes, 100, PUBLIC_SITUATION_SUBTYPES)
+  validateList("--statuses", filters.statuses, 10, PUBLIC_SITUATION_STATUSES)
+  validateList("--tickers", filters.tickers, 200)
+  validateList("--sectors", filters.sectors, 200)
+}
+
+function getPublicSituationWatchDelivery() {
+  const hasEmail = hasRawFlag("--email")
+  const rawEmail = getFlag("--email")
+  const email = rawEmail?.trim()
+  const useOrganizationWebhooks = hasFlag("--use-org-webhooks")
+  if (hasEmail && (!email || email.length > 320 || !EMAIL_ADDRESS.test(email))) {
+    throw new Error("--email must be a nonempty email address")
+  }
+  if (hasEmail === useOrganizationWebhooks) {
+    throw new Error("Choose exactly one delivery destination: --email <address> or --use-org-webhooks")
+  }
+  return email
+    ? { type: "email" as const, config: { to: email } }
+    : { type: "webhook" as const, config: { organizationEventFanout: true as const } }
+}
 
 function getMacroResponseModeFlag(name = "--response-mode"): MacroCliResponseMode | undefined {
   const raw = getEnumFlag(name, ["compact", "standard", "verbose", "agent", "default"], "macro response mode")
@@ -1023,6 +1098,11 @@ function macroResponseParams() {
     response_mode: getMacroResponseModeFlag("--response-mode") ?? getMacroViewResponseModeFlag("--view"),
     include: include?.join(","),
   }
+}
+
+function getSituationResponseModeFlag(name = "--response-mode"): SituationCliResponseMode | undefined {
+  const raw = getEnumFlag(name, ["compact", "standard", "verbose", "agent", "default"], "situations response mode")
+  return raw === "default" ? "standard" : raw
 }
 
 function factorKeySelectionParams() {
@@ -1505,6 +1585,34 @@ function defaultClient(credentials: CliCredentials) {
   })
 }
 
+async function publicRestGet(credentials: CliCredentials, path: string, params: Record<string, unknown> = {}) {
+  const url = new URL(path, `${baseUrl.replace(/\/+$/, "")}/`)
+  for (const [key, value] of Object.entries(params)) {
+    if (value === undefined || value === null) continue
+    if (Array.isArray(value)) {
+      if (value.length) url.searchParams.set(key, value.join(","))
+      continue
+    }
+    url.searchParams.set(key, String(value))
+  }
+  const headers: Record<string, string> = {}
+  if (credentials.apiKey) headers["x-api-key"] = credentials.apiKey
+  if (credentials.bearerToken) headers.authorization = `Bearer ${credentials.bearerToken}`
+  const response = await captureFetch(credentials.apiKey)(url, { method: "GET", headers })
+  const contentType = response.headers.get("content-type") ?? ""
+  const body = contentType.includes("application/json") ? await response.json() : await response.text()
+  if (!response.ok) {
+    const record = asRecord(body)
+    const message = fieldString(record, "message") ?? fieldString(record, "error") ?? `SEC API request failed with HTTP ${response.status}`
+    throw new Error(message)
+  }
+  return body
+}
+
+function situationsRestGet(credentials: CliCredentials, path: string, params: Record<string, unknown> = {}) {
+  return publicRestGet(credentials, path, params)
+}
+
 function humanClient(credentials: CliCredentials) {
   const bearerToken = credentials.bearerToken
   if (!bearerToken) {
@@ -1842,6 +1950,90 @@ const COMMAND_HELP: Record<string, CommandHelp> = {
     flags: ["--holdings-json <json>", "--holdings-file <path>", "--benchmark-label <label>", "--benchmark-holdings-file <path>", "--keys <factor keys>"],
     examples: ["secapi portfolio analyze --holdings-file holdings.json --benchmark-label SPY --benchmark-holdings-file benchmark.json --keys VALUE,QUALITY"],
   },
+  "situations list": {
+    usage: "secapi situations list [--types <types>] [--statuses <statuses>] [--tickers <tickers>] [--forms <forms>] [--enrich true|false] [--limit <n>]",
+    summary: "List public Special Situations records with lifecycle status, deal terms, filing provenance, and optional enrichment.",
+    flags: ["--types <types>", "--subtypes <subtypes>", "--statuses <statuses>", "--tickers <tickers>", "--forms <forms>", "--sectors <sectors>", "--market-cap <buckets>", "--country <code>", "--announced-from <date>", "--announced-to <date>", "--updated-from <date>", "--enrich true|false", "--cursor <cursor>", "--limit <n>", "--response-mode compact|standard|verbose|agent"],
+    examples: ["secapi situations list --types merger --limit 10", "secapi situations list --tickers AAPL --enrich false"],
+  },
+  "situations by-form": {
+    usage: "secapi situations by-form --form <form> [--statuses <statuses>] [--tickers <tickers>] [--enrich true|false] [--limit <n>]",
+    summary: "List Special Situations opened or advanced by a given EDGAR form type.",
+    flags: ["--form <form>", "--statuses <statuses>", "--tickers <tickers>", "--enrich true|false", "--cursor <cursor>", "--limit <n>", "--response-mode compact|standard|verbose|agent"],
+    examples: ["secapi situations by-form --form 'SC 13D'", "secapi situations by-form --form DEFM14A --enrich false"],
+  },
+  "situations feed": {
+    usage: "secapi situations feed [--types <types>] [--categories <categories>] [--tickers <tickers>] [--since <date>] [--limit <n>] [--response-mode compact|standard|verbose|agent]",
+    summary: "Fetch a reverse-chronological feed of situation-related filing events.",
+    flags: ["--types <types>", "--categories <categories>", "--tickers <tickers>", "--since <date>", "--cursor <cursor>", "--limit <n>", "--response-mode compact|standard|verbose|agent"],
+    examples: ["secapi situations feed --types merger --limit 25"],
+  },
+  "situations calendar": {
+    usage: "secapi situations calendar [--types <types>] [--date-types <date-types>] [--tickers <tickers>] [--days <n>] [--limit <n>]",
+    summary: "Fetch upcoming situation dates such as record, vote, expiry, and expected close dates.",
+    flags: ["--types <types>", "--date-types <date-types>", "--tickers <tickers>", "--days <n>", "--cursor <cursor>", "--limit <n>"],
+    examples: ["secapi situations calendar --date-types vote,expected_close --days 30"],
+  },
+  "situations stats": {
+    usage: "secapi situations stats [--window <window>]",
+    summary: "Fetch aggregate counts across situation types and statuses.",
+    flags: ["--window <window>"],
+    examples: ["secapi situations stats --window 90d"],
+  },
+  "situations performance": {
+    usage: "secapi situations performance [--types <types>] [--window <window>] [--group-by type|subtype]",
+    summary: "Fetch closed-situation performance cohorts grouped by type or subtype.",
+    flags: ["--types <types>", "--window <window>", "--group-by type|subtype"],
+    examples: ["secapi situations performance --group-by subtype"],
+  },
+  "situations get": {
+    usage: "secapi situations get --situation-id <id> [--enrich true|false]",
+    summary: "Retrieve one Special Situation with its per-filing timeline.",
+    flags: ["--situation-id <id>", "--id <id>", "--enrich true|false"],
+    examples: ["secapi situations get --situation-id sit_9fbf8a06caf20f31bbed"],
+  },
+  "situations filings": {
+    usage: "secapi situations filings --situation-id <id> [--cursor <cursor>] [--limit <n>]",
+    summary: "Retrieve a Special Situation's per-filing timeline as a paginated sub-resource.",
+    flags: ["--situation-id <id>", "--id <id>", "--cursor <cursor>", "--limit <n>"],
+    examples: ["secapi situations filings --situation-id sit_9fbf8a06caf20f31bbed --limit 50"],
+  },
+  "situations summary": {
+    usage: "secapi situations summary --situation-id <id>",
+    summary: "Retrieve a compact Special Situation summary with rendered markdown, deal terms, and latest event.",
+    flags: ["--situation-id <id>", "--id <id>"],
+    examples: ["secapi situations summary --situation-id sit_9fbf8a06caf20f31bbed"],
+  },
+  "situations export": {
+    usage: "secapi situations export --situation-id <id>",
+    summary: "Render a source-cited Markdown brief for one Special Situation.",
+    flags: ["--situation-id <id>", "--id <id>"],
+    examples: ["secapi situations export --situation-id sit_9fbf8a06caf20f31bbed"],
+  },
+  "situations watch": {
+    usage: "secapi situations watch [--situation-ids <ids>] [--types <types>] [--tickers <tickers>] (--email <address> | --use-org-webhooks) [--name <name>]",
+    summary: "Create a durable Special Situations monitor using email or configured organization webhook fanout.",
+    flags: ["--situation-ids <ids>", "--situation-id <id>", "--types <types>", "--subtypes <subtypes>", "--statuses <statuses>", "--tickers <tickers>", "--sectors <sectors>", "--email <address>", "--use-org-webhooks", "--name <name>"],
+    examples: ["secapi situations watch --tickers AAPL,MSFT --types merger,tender_offer --use-org-webhooks", "secapi situations watch --situation-ids sit_9fbf8a06caf20f31bbed --email you@example.com"],
+  },
+  "situations issues": {
+    usage: "secapi situations issues [--limit <n>]",
+    summary: "List immutable, numbered Special Situations Digest issues.",
+    flags: ["--limit <n>"],
+    examples: ["secapi situations issues --limit 12"],
+  },
+  "situations issue": {
+    usage: "secapi situations issue --issue <number-or-slug>",
+    summary: "Retrieve one immutable Special Situations Digest issue by issue number or slug.",
+    flags: ["--issue <number-or-slug>"],
+    examples: ["secapi situations issue --issue 42"],
+  },
+  "situations underwrite": {
+    usage: "secapi situations underwrite --situation-id <id>",
+    summary: "Retrieve a deterministic, source-cited underwriting pack for one Special Situation.",
+    flags: ["--situation-id <id>", "--id <id>"],
+    examples: ["secapi situations underwrite --situation-id sit_9fbf8a06caf20f31bbed"],
+  },
   "agents personas": {
     usage: "secapi agents personas [--json]",
     summary: "List available agent prompt personas.",
@@ -1970,6 +2162,7 @@ const GROUP_HELP: Record<string, string[]> = {
   mcp: ["mcp install"],
   limits: ["limits show"],
   portfolio: ["portfolio analyze"],
+  situations: ["situations list", "situations by-form", "situations feed", "situations calendar", "situations stats", "situations performance", "situations get", "situations filings", "situations summary", "situations export", "situations watch", "situations issues", "situations issue", "situations underwrite"],
   search: ["search fulltext", "search semantic"],
   sections: ["sections get"],
   setup: ["init", "mcp install", "agent-context", "examples", "completion"],
@@ -2125,6 +2318,20 @@ const IMPLEMENTED_COMMAND_KEYS = new Set([
   "search semantic",
   "sections get",
   "sections search",
+  "situations by-form",
+  "situations calendar",
+  "situations export",
+  "situations feed",
+  "situations filings",
+  "situations get",
+  "situations issue",
+  "situations issues",
+  "situations list",
+  "situations performance",
+  "situations stats",
+  "situations summary",
+  "situations underwrite",
+  "situations watch",
   "skills list",
   "skills run",
   "statements get",
@@ -2150,6 +2357,8 @@ const EXTRA_KNOWN_OPTION_FLAGS = [
   "--accession-number",
   "--action-type",
   "--allowed-chat-id",
+  "--announced-from",
+  "--announced-to",
   "--api-key",
   "--approval-threshold-cents",
   "--artifact-id",
@@ -2174,6 +2383,7 @@ const EXTRA_KNOWN_OPTION_FLAGS = [
   "--cursor",
   "--cusip",
   "--date-from",
+  "--date-types",
   "--date-to",
   "--date_from",
   "--date_to",
@@ -2211,6 +2421,7 @@ const EXTRA_KNOWN_OPTION_FLAGS = [
   "--format",
   "--forms",
   "--frequency",
+  "--group-by",
   "--hedge-file",
   "--hedge-json",
   "--holdings-file",
@@ -2227,6 +2438,7 @@ const EXTRA_KNOWN_OPTION_FLAGS = [
   "--indicator-key",
   "--is-atm",
   "--isin",
+  "--issue",
   "--json",
   "--key",
   "--keys",
@@ -2238,6 +2450,7 @@ const EXTRA_KNOWN_OPTION_FLAGS = [
   "--max-events",
   "--max-hedges",
   "--maxHedges",
+  "--market-cap",
   "--meeting-type",
   "--meter-class",
   "--method",
@@ -2287,9 +2500,12 @@ const EXTRA_KNOWN_OPTION_FLAGS = [
   "--scenario-key",
   "--scopes",
   "--section",
+  "--sectors",
   "--side",
   "--signal",
   "--since",
+  "--situation-id",
+  "--situation-ids",
   "--soft-cap-cents",
   "--sort",
   "--source",
@@ -2298,7 +2514,9 @@ const EXTRA_KNOWN_OPTION_FLAGS = [
   "--stance",
   "--statement",
   "--status",
+  "--statuses",
   "--stream-id",
+  "--subtypes",
   "--success-url",
   "--symbol",
   "--symbols",
@@ -2312,8 +2530,11 @@ const EXTRA_KNOWN_OPTION_FLAGS = [
   "--transport",
   "--ttl-seconds",
   "--type",
+  "--types",
   "--unit",
   "--units",
+  "--updated-from",
+  "--use-org-webhooks",
   "--version",
   "--view",
   "--webhook-id",
@@ -2659,6 +2880,15 @@ const AGENT_CONTEXT_COMMAND_OVERRIDES: Record<string, AgentContextCommandOverrid
   "search semantic": { requiredFlags: ["--q|--query"], examples: ["secapi search semantic --q \"supplier concentration\" --mode hybrid --view agent"] },
   "sections get": { requiredFlags: ["--ticker|--cik", "--section"], examples: ["secapi sections get --ticker AAPL --form 10-K --section item_1a --view agent"] },
   "sections search": { requiredFlags: ["--q|--query"], examples: ["secapi sections search --ticker AAPL --q risk --form 10-K"] },
+  "situations by-form": { requiredFlags: ["--form"], examples: ["secapi situations by-form --form 'SC 13D' --limit 10"] },
+  "situations export": { output: "json_or_markdown", requiredFlags: ["--situation-id"], examples: ["secapi situations export --situation-id sit_9fbf8a06caf20f31bbed"] },
+  "situations filings": { requiredFlags: ["--situation-id"], examples: ["secapi situations filings --situation-id sit_9fbf8a06caf20f31bbed --limit 50"] },
+  "situations get": { requiredFlags: ["--situation-id"], examples: ["secapi situations get --situation-id sit_9fbf8a06caf20f31bbed"] },
+  "situations issue": { requiredFlags: ["--issue"], examples: ["secapi situations issue --issue 42"] },
+  "situations issues": { examples: ["secapi situations issues --limit 12"] },
+  "situations summary": { requiredFlags: ["--situation-id"], examples: ["secapi situations summary --situation-id sit_9fbf8a06caf20f31bbed"] },
+  "situations underwrite": { requiredFlags: ["--situation-id"], examples: ["secapi situations underwrite --situation-id sit_9fbf8a06caf20f31bbed"] },
+  "situations watch": { mutates: true, requiredFlags: ["--situation-ids|--types|--tickers|--sectors|--statuses|--subtypes", "--email|--use-org-webhooks"], examples: ["secapi situations watch --tickers AAPL,MSFT --types merger,tender_offer --use-org-webhooks"] },
   "skills list": { auth: "none", examples: ["secapi skills list"] },
   "skills run": {
     auth: "none",
@@ -4152,6 +4382,40 @@ async function main() {
     return
   }
 
+  if (group === "situations" && command === "watch") {
+    const situationIds = getListFlag("--situation-ids") ?? getListFlag("--situation-id")
+    const types = getListFlag("--types")
+    const subtypes = getListFlag("--subtypes")
+    const statuses = getListFlag("--statuses")
+    const tickers = getListFlag("--tickers")
+    const sectors = getListFlag("--sectors")
+    if (![situationIds, types, subtypes, statuses, tickers, sectors].some((value) => value?.length)) {
+      throw new Error("Usage: secapi situations watch --situation-ids <ids> | --types <types> | --tickers <tickers> (--email <address> | --use-org-webhooks)")
+    }
+    const filters = {
+      ...(situationIds?.length ? { situationIds } : {}),
+      ...(types?.length ? { types } : {}),
+      ...(subtypes?.length ? { subtypes } : {}),
+      ...(statuses?.length ? { statuses } : {}),
+      ...(tickers?.length ? { tickers } : {}),
+      ...(sectors?.length ? { sectors } : {}),
+    }
+    validatePublicSituationWatchFilters(filters)
+    const body = {
+      name: getFlag("--name") ?? "Special Situations watch",
+      query: "situations.watch",
+      searchMode: "situation" as const,
+      filters,
+      delivery: getPublicSituationWatchDelivery(),
+    }
+    if (wantsDryRun) {
+      mutationDryRun("situations watch", { method: "POST", path: "/v1/monitors", body })
+      return
+    }
+    renderer.resource("monitors", await apiClient.createMonitor(body as any))
+    return
+  }
+
   if (group === "monitors" && command === "list") {
     renderer.resource("monitors", await apiClient.listMonitors({ limit: getNumberFlag("--limit") }))
     return
@@ -4776,6 +5040,134 @@ async function main() {
     const country = getFlag("--country")
     if (!country) throw new Error("--country is required")
     print(await apiClient.macroCreditRating(country))
+    return
+  }
+
+  if (group === "situations" && command === "list") {
+    print(await situationsRestGet(credentials, "/v1/situations", {
+      types: getListFlag("--types"),
+      subtypes: getListFlag("--subtypes"),
+      statuses: getListFlag("--statuses"),
+      tickers: getListFlag("--tickers"),
+      forms: getListFlag("--forms"),
+      sectors: getListFlag("--sectors"),
+      market_cap: getListFlag("--market-cap"),
+      country: getFlag("--country") ?? undefined,
+      announced_from: getFlag("--announced-from") ?? undefined,
+      announced_to: getFlag("--announced-to") ?? undefined,
+      updated_from: getFlag("--updated-from") ?? undefined,
+      enrich: getEnumFlag("--enrich", ["true", "false"], "situations enrich"),
+      cursor: getFlag("--cursor") ?? undefined,
+      limit: getNumberFlag("--limit"),
+      response_mode: getSituationResponseModeFlag(),
+    }))
+    return
+  }
+
+  if (group === "situations" && command === "by-form") {
+    const form = getFlag("--form")
+    if (!form) throw new Error("--form is required")
+    print(await situationsRestGet(credentials, `/v1/situations/by-form/${encodeURIComponent(form)}`, {
+      statuses: getFlag("--statuses"),
+      tickers: getFlag("--tickers"),
+      enrich: getEnumFlag("--enrich", ["true", "false"], "situations enrich"),
+      cursor: getFlag("--cursor") ?? undefined,
+      limit: getNumberFlag("--limit"),
+      response_mode: getSituationResponseModeFlag(),
+    }))
+    return
+  }
+
+  if (group === "situations" && command === "feed") {
+    print(await situationsRestGet(credentials, "/v1/situations/feed", {
+      types: getListFlag("--types"),
+      categories: getListFlag("--categories"),
+      tickers: getListFlag("--tickers"),
+      since: getFlag("--since") ?? undefined,
+      cursor: getFlag("--cursor") ?? undefined,
+      limit: getNumberFlag("--limit"),
+      response_mode: getSituationResponseModeFlag(),
+    }))
+    return
+  }
+
+  if (group === "situations" && command === "calendar") {
+    print(await situationsRestGet(credentials, "/v1/situations/calendar", {
+      types: getListFlag("--types"),
+      date_types: getListFlag("--date-types"),
+      tickers: getListFlag("--tickers"),
+      days: getNumberFlag("--days"),
+      cursor: getFlag("--cursor") ?? undefined,
+      limit: getNumberFlag("--limit"),
+    }))
+    return
+  }
+
+  if (group === "situations" && command === "stats") {
+    print(await situationsRestGet(credentials, "/v1/situations/stats", { window: getFlag("--window") ?? undefined }))
+    return
+  }
+
+  if (group === "situations" && command === "performance") {
+    print(await situationsRestGet(credentials, "/v1/situations/performance", {
+      types: getListFlag("--types"),
+      window: getFlag("--window") ?? undefined,
+      group_by: getEnumFlag("--group-by", ["type", "subtype"], "situation group_by"),
+    }))
+    return
+  }
+
+  if (group === "situations" && command === "get") {
+    const situationId = getFlag("--situation-id") ?? getFlag("--id")
+    if (!situationId) throw new Error("Usage: secapi situations get --situation-id <id>")
+    print(await situationsRestGet(credentials, `/v1/situations/${encodeURIComponent(situationId)}`, {
+      enrich: getEnumFlag("--enrich", ["true", "false"], "situations enrich"),
+    }))
+    return
+  }
+
+  if (group === "situations" && command === "filings") {
+    const situationId = getFlag("--situation-id") ?? getFlag("--id")
+    if (!situationId) throw new Error("--situation-id is required")
+    print(await situationsRestGet(credentials, `/v1/situations/${encodeURIComponent(situationId)}/filings`, {
+      cursor: getFlag("--cursor") ?? undefined,
+      limit: getNumberFlag("--limit"),
+    }))
+    return
+  }
+
+  if (group === "situations" && command === "summary") {
+    const situationId = getFlag("--situation-id") ?? getFlag("--id")
+    if (!situationId) throw new Error("--situation-id is required")
+    print(await situationsRestGet(credentials, `/v1/situations/${encodeURIComponent(situationId)}/summary`))
+    return
+  }
+
+  if (group === "situations" && command === "export") {
+    const situationId = getFlag("--situation-id") ?? getFlag("--id")
+    if (!situationId) throw new Error("--situation-id is required")
+    printRaw(String(await situationsRestGet(credentials, `/v1/situations/${encodeURIComponent(situationId)}/export`)))
+    return
+  }
+
+  if (group === "situations" && command === "issues") {
+    print(await situationsRestGet(credentials, "/v1/situations/issues", {
+      limit: getNumberFlag("--limit"),
+    }))
+    return
+  }
+
+  if (group === "situations" && command === "issue") {
+    const issue = getFlag("--issue")
+    if (!issue) throw new Error("Usage: secapi situations issue --issue <number-or-slug>")
+    print(await situationsRestGet(credentials, `/v1/situations/issues/${encodeURIComponent(issue)}`))
+    return
+  }
+
+  if (group === "situations" && command === "underwrite") {
+    const situationId = getFlag("--situation-id") ?? getFlag("--id")
+    if (!situationId) throw new Error("Usage: secapi situations underwrite --situation-id <id>")
+    print(await situationsRestGet(credentials, `/v1/situations/${encodeURIComponent(situationId)}/underwriting-pack`))
     return
   }
 
@@ -5449,6 +5841,7 @@ async function main() {
     "  secapi sections get --ticker AAPL --form 10-K --section item_1a --view agent",
     "  secapi search fulltext --q \"supply chain\" --form 10-K --limit 10",
     "  secapi statements get --ticker AAPL --statement all --period annual --limit 1",
+    "  secapi situations list --types merger --limit 10",
     "  secapi traces get --trace-id trc_...",
     "",
     "Agent and automation setup:",
@@ -5596,6 +5989,22 @@ async function main() {
     "  secapi artifacts manifest --artifact-id art_...",
     "  secapi artifacts export --artifact-id art_... --format json",
     "  secapi artifacts reconcile --artifact-id art_...",
+    "",
+    "  # Special Situations",
+    "  secapi situations list --types merger --limit 10",
+    "  secapi situations by-form --form 'SC 13D' --limit 10",
+    "  secapi situations feed --types tender_offer --limit 25",
+    "  secapi situations calendar --date-types vote,expected_close --days 30",
+    "  secapi situations stats --window 90d",
+    "  secapi situations performance --group-by subtype",
+    "  secapi situations get --situation-id sit_9fbf8a06caf20f31bbed",
+    "  secapi situations filings --situation-id sit_9fbf8a06caf20f31bbed --limit 50",
+    "  secapi situations summary --situation-id sit_9fbf8a06caf20f31bbed",
+    "  secapi situations export --situation-id sit_9fbf8a06caf20f31bbed",
+    "  secapi situations watch --tickers AAPL,MSFT --types merger --use-org-webhooks",
+    "  secapi situations issues --limit 12",
+    "  secapi situations issue --issue 42",
+    "  secapi situations underwrite --situation-id sit_9fbf8a06caf20f31bbed",
     "",
     "  # Macro",
     "  secapi macro search --q inflation --country US",
