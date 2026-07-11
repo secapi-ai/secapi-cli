@@ -2756,6 +2756,48 @@ describe("CLI Special Situations commands", () => {
     assertNoSecretLeak(result.stdout, result.stderr)
   })
 
+  test("situations by-form forwards every public filter", async () => {
+    const result = await runCli([
+      "situations", "by-form",
+      "--form", "SC 13D",
+      "--subtypes", "stake_disclosure,proxy_contest",
+      "--statuses", "announced,pending",
+      "--tickers", "AAPL,MSFT",
+      "--sectors", "technology,health_care",
+      "--market-cap", "mid,large",
+      "--country", "US",
+      "--announced-from", "2026-01-01",
+      "--announced-to", "2026-06-30",
+      "--updated-from", "2026-07-01",
+      "--enrich", "false",
+      "--cursor", "10",
+      "--limit", "25",
+      "--response-mode", "agent",
+    ], { env: auth })
+
+    expect(result.status).toBe(0)
+    expect(requests).toHaveLength(1)
+    expect(requests[0]).toMatchObject({
+      method: "GET",
+      path: "/v1/situations/by-form/SC%2013D",
+      searchParams: {
+        subtypes: "stake_disclosure,proxy_contest",
+        statuses: "announced,pending",
+        tickers: "AAPL,MSFT",
+        sectors: "technology,health_care",
+        market_cap: "mid,large",
+        country: "US",
+        announced_from: "2026-01-01",
+        announced_to: "2026-06-30",
+        updated_from: "2026-07-01",
+        enrich: "false",
+        cursor: "10",
+        limit: "25",
+        response_mode: "agent",
+      },
+    })
+  })
+
   test("situations export prints markdown from the public REST endpoint", async () => {
     const result = await runCli(["situations", "export", "--situation-id", "sit_abc123"], { env: auth })
 

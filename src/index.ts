@@ -1957,9 +1957,9 @@ const COMMAND_HELP: Record<string, CommandHelp> = {
     examples: ["secapi situations list --types merger --limit 10", "secapi situations list --tickers AAPL --enrich false"],
   },
   "situations by-form": {
-    usage: "secapi situations by-form --form <form> [--statuses <statuses>] [--tickers <tickers>] [--enrich true|false] [--limit <n>]",
+    usage: "secapi situations by-form --form <form> [--subtypes <subtypes>] [--statuses <statuses>] [--tickers <tickers>] [--sectors <sectors>] [--market-cap <buckets>] [--country <code>] [--enrich true|false] [--limit <n>]",
     summary: "List Special Situations opened or advanced by a given EDGAR form type.",
-    flags: ["--form <form>", "--statuses <statuses>", "--tickers <tickers>", "--enrich true|false", "--cursor <cursor>", "--limit <n>", "--response-mode compact|standard|verbose|agent"],
+    flags: ["--form <form>", "--subtypes <subtypes>", "--statuses <statuses>", "--tickers <tickers>", "--sectors <sectors>", "--market-cap <buckets>", "--country <code>", "--announced-from <date>", "--announced-to <date>", "--updated-from <date>", "--enrich true|false", "--cursor <cursor>", "--limit <n>", "--response-mode compact|standard|verbose|agent"],
     examples: ["secapi situations by-form --form 'SC 13D'", "secapi situations by-form --form DEFM14A --enrich false"],
   },
   "situations feed": {
@@ -5068,8 +5068,15 @@ async function main() {
     const form = getFlag("--form")
     if (!form) throw new Error("--form is required")
     print(await situationsRestGet(credentials, `/v1/situations/by-form/${encodeURIComponent(form)}`, {
-      statuses: getFlag("--statuses"),
-      tickers: getFlag("--tickers"),
+      subtypes: getListFlag("--subtypes"),
+      statuses: getListFlag("--statuses"),
+      tickers: getListFlag("--tickers"),
+      sectors: getListFlag("--sectors"),
+      market_cap: getListFlag("--market-cap"),
+      country: getFlag("--country") ?? undefined,
+      announced_from: getFlag("--announced-from") ?? undefined,
+      announced_to: getFlag("--announced-to") ?? undefined,
+      updated_from: getFlag("--updated-from") ?? undefined,
       enrich: getEnumFlag("--enrich", ["true", "false"], "situations enrich"),
       cursor: getFlag("--cursor") ?? undefined,
       limit: getNumberFlag("--limit"),
