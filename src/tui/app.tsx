@@ -111,6 +111,28 @@ export function askModeResponse(input: string): string {
   ].join("\n")
 }
 
+/**
+ * Ink's input parser only splits a raw stdin chunk into distinct keypress
+ * events around ESC bytes (input-parser.js); a plain chunk like "health\r"
+ * with no escape sequence arrives at useInput as ONE event, and Ink's own
+ * keypress classifier only sets key.return when the ENTIRE event string is
+ * exactly "\r" (parse-keypress.js). A pasted command that includes its own
+ * trailing newline — or several keystrokes coalesced into one stdin
+ * read(), which real terminals/PTYs do under normal conditions — arrives
+ * with key.return false and the return byte included verbatim in `ch`, so
+ * the naive "append ch as text" fallback would swallow the command
+ * forever instead of submitting it. Detects that case and splits the
+ * chunk on the first return so the caller can submit the completed line.
+ */
+export function splitOnFirstReturn(ch: string): { before: string; after: string } | null {
+  const match = /\r\n|\r|\n/.exec(ch)
+  if (!match) return null
+  return {
+    before: ch.slice(0, match.index),
+    after: ch.slice(match.index + match[0].length),
+  }
+}
+
 export function shouldTreatAsCancelled(result: ExecResult, aborted: boolean): boolean {
   return aborted && result.code === 130 && result.stdout.trim() === "" && result.stderr.trim() === ""
 }
@@ -763,7 +785,25 @@ export function Repl(options: StartOptions) {
       setInput((v) => v.slice(0, -1))
       return
     }
-    if (ch && !key.ctrl && !key.meta) setInput((v) => v + ch)
+    if (ch && !key.ctrl && !key.meta) {
+      const split = splitOnFirstReturn(ch)
+      if (split) {
+        const line = input + split.before
+        if (paletteOpen) setPaletteOpen(false)
+        // submit() synchronously resets input to "" as one of its first
+        // operations (before its first await). Calling setInput(split.after)
+        // beforehand would just get overwritten by that reset in the same
+        // React batch, silently dropping any text after the newline — so
+        // any leftover text is applied only once submit() (and the command
+        // it runs) has fully finished, matching how the `running` guard
+        // above already blocks input while a command is in flight anyway.
+        void submit(line).then(() => {
+          if (split.after) setInput(split.after)
+        })
+        return
+      }
+      setInput((v) => v + ch)
+    }
   })
 
   const meta = modeMeta(mode)
