@@ -715,6 +715,7 @@ const DRY_RUN_MUTATION_COMMANDS = new Set([
   "billing portal",
   "monitors create",
   "monitors delete",
+  "situations watch",
   "streams create",
   "webhooks create",
   "webhooks replay-delivery",
@@ -790,6 +791,10 @@ function getResponseViewFlag(name = "--view"): ResponseView | undefined {
   return getEnumFlag(name, ["default", "compact", "agent"], "response view")
 }
 
+function getSituationResponseModeFlag(name = "--response-mode"): "compact" | "standard" | "verbose" | "agent" | undefined {
+  return getEnumFlag(name, ["compact", "standard", "verbose", "agent"] as const, "situation response mode")
+}
+
 function getFactorResponseModeFlag(name = "--response-mode"): FactorApiResponseMode | undefined {
   return getEnumFlag(name, ["compact", "standard", "verbose"], "factor response mode")
 }
@@ -820,6 +825,30 @@ function getSemanticModeFlag(name = "--mode"): "keyword" | "semantic" | "hybrid"
 
 function getEnforcementSourceTypeFlag(name = "--source-type"): "litigation_release" | "administrative_proceeding" | "aaer" | undefined {
   return getEnumFlag(name, ["litigation_release", "administrative_proceeding", "aaer"], "enforcement source type")
+}
+
+function getEnforcementViolationTypeFlag(name = "--violation-type"):
+  | "fraud"
+  | "insider_trading"
+  | "reporting_violation"
+  | "market_manipulation"
+  | "registration_violation"
+  | "investment_adviser"
+  | "broker_dealer"
+  | "municipal_securities"
+  | "other"
+  | undefined {
+  return getEnumFlag(name, [
+    "fraud",
+    "insider_trading",
+    "reporting_violation",
+    "market_manipulation",
+    "registration_violation",
+    "investment_adviser",
+    "broker_dealer",
+    "municipal_securities",
+    "other",
+  ], "enforcement violation type")
 }
 
 function getMeetingTypeFlag(name = "--meeting-type"): "annual" | "special" | undefined {
@@ -1673,16 +1702,16 @@ type CommandHelp = {
 const COMMAND_HELP: Record<string, CommandHelp> = {
   health: {
     usage: "secapi health",
-    summary: "Check the selected API origin. No authentication required.",
+    summary: "Check API health. This command is safe to run without authentication.",
   },
   doctor: {
     usage: "secapi doctor",
-    summary: "Check the selected origin, credential source, API health, account context, and hosted MCP setup without printing credentials.",
+    summary: "Run safe CLI diagnostics for base URL, auth, health, account context, and hosted MCP setup.",
     examples: ["secapi doctor"],
   },
   login: {
     usage: "secapi login [--profile <name>] [--print] [--paste] [--reonboard]",
-    summary: "Verify an API key and save a profile that records its environment-variable name, never its value. In a terminal, prompts for a masked key when none is available; --paste prompts again and --reonboard starts setup.",
+    summary: "Verify your API key and save a no-secret profile that records WHICH env var holds it. Never stores the key. On a real terminal with no key found, prompts for a masked paste; --paste re-prompts even when a key is already set; --reonboard runs the first-run setup wizard.",
     flags: ["--profile <name>", "--base-url <url>", "--print", "--paste", "--reonboard", STDIN_FLAG_NAME],
     examples: ["secapi login", "secapi login --print", "secapi login --paste", "secapi login --reonboard", "secapi --profile prod login"],
   },
@@ -1770,6 +1799,138 @@ const COMMAND_HELP: Record<string, CommandHelp> = {
     flags: ["--country <country>"],
     examples: ["secapi macro credit-rating --country US"],
   },
+  "macro overview": {
+    usage: "secapi macro overview [--country <country>] [--response-mode compact|standard|verbose|agent]",
+    summary: "One-call country macro dashboard: headline indicators, current regime, upcoming releases, and sovereign credit rating.",
+    flags: ["--country <country>", "--response-mode compact|standard|verbose|agent", "--include <parts>"],
+    examples: ["secapi macro overview --country US", "secapi macro overview --country JP --response-mode compact"],
+  },
+  "macro all": {
+    usage: "secapi macro all [--country <country>] [--indicator-type <type>] [--frequency <freq>] [--limit <n>] [--cursor <cursor>] [--format json|csv]",
+    summary: "Bulk, filterable export of macro observations across countries and indicators, with cursor pagination and JSON or CSV output.",
+    flags: ["--country <country>", "--indicator-type <type>", "--indicator <key>", "--frequency <freq>", "--date-from <date>", "--date-to <date>", "--cursor <cursor>", "--limit <n>", "--format json|csv"],
+    examples: ["secapi macro all --country US --indicator-type inflation --limit 100", "secapi macro all --country US,JP --format csv"],
+  },
+  "macro company-exposure": {
+    usage: "secapi macro company-exposure --ticker <symbol> | --cik <cik> [--country <country>] [--period annual|quarterly]",
+    summary: "Revenue-weighted macro sensitivities for a single company: geographic revenue segments crossed with the country macro plane.",
+    flags: ["--ticker <symbol>", "--cik <cik>", "--country <country>", "--lookback <window>", "--period annual|quarterly"],
+    examples: ["secapi macro company-exposure --ticker AAPL", "secapi macro company-exposure --ticker MSFT --period quarterly"],
+  },
+  "situations list": {
+    usage: "secapi situations list [--types <types>] [--statuses <statuses>] [--tickers <tickers>] [--forms <forms>] [--enrich true|false] [--limit <n>]",
+    summary: "List durable special situations (M&A, tender offers, going-private, spin-offs, activist campaigns, restructuring, bankruptcy) with lifecycle status, deal terms, and market snapshot.",
+    flags: ["--types <types>", "--subtypes <subtypes>", "--statuses <statuses>", "--tickers <tickers>", "--forms <forms>", "--sectors <sectors>", "--market-cap <buckets>", "--country <code>", "--announced-from <date>", "--announced-to <date>", "--updated-from <date>", "--enrich true|false", "--cursor <cursor>", "--limit <n>", "--response-mode compact|standard|verbose|agent"],
+    examples: ["secapi situations list --types merger --limit 10", "secapi situations list --tickers AAPL --enrich false"],
+  },
+  "situations by-form": {
+    usage: "secapi situations by-form --form <form> [--statuses <statuses>] [--tickers <tickers>] [--enrich true|false] [--limit <n>]",
+    summary: "List special situations opened or advanced by a given EDGAR form type (e.g. SC 13D, SC TO-T, 425, DEFM14A). The form is expanded to the situation types it triggers.",
+    flags: ["--form <form>", "--subtypes <subtypes>", "--statuses <statuses>", "--tickers <tickers>", "--sectors <sectors>", "--market-cap <buckets>", "--country <code>", "--announced-from <date>", "--announced-to <date>", "--updated-from <date>", "--enrich true|false", "--cursor <cursor>", "--limit <n>", "--response-mode compact|standard|verbose|agent"],
+    examples: ["secapi situations by-form --form 'SC 13D'", "secapi situations by-form --form DEFM14A --enrich false"],
+  },
+  "situations issues": {
+    usage: "secapi situations issues [--limit <n>]",
+    summary: "List immutable, numbered weekly paid Special Situations Digest issues.",
+    flags: ["--limit <n>"],
+    examples: ["secapi situations issues --limit 12"],
+  },
+  "situations issue": {
+    usage: "secapi situations issue --issue <number-or-slug>",
+    summary: "Retrieve one immutable paid Special Situations Digest issue by issue number or slug.",
+    flags: ["--issue <number-or-slug>"],
+    examples: ["secapi situations issue --issue 42", "secapi situations issue --issue special-situations-digest-42"],
+  },
+  "situations get": {
+    usage: "secapi situations get --situation-id <id> [--enrich true|false]",
+    summary: "Retrieve a single situation with its full per-filing timeline (oldest first).",
+    flags: ["--situation-id <id>", "--enrich true|false"],
+    examples: ["secapi situations get --situation-id sit_abc123"],
+  },
+  "situations filings": {
+    usage: "secapi situations filings --situation-id <id> [--cursor <cursor>] [--limit <n>]",
+    summary: "Retrieve a situation's per-filing timeline as a paginated sub-resource (oldest first).",
+    flags: ["--situation-id <id>", "--cursor <cursor>", "--limit <n>"],
+    examples: ["secapi situations filings --situation-id sit_abc123 --limit 50"],
+  },
+  "situations summary": {
+    usage: "secapi situations summary --situation-id <id>",
+    summary: "Retrieve a compact situation summary: rendered markdown, deal terms, and the latest timeline event.",
+    flags: ["--situation-id <id>"],
+    examples: ["secapi situations summary --situation-id sit_abc123"],
+  },
+  "situations watch": {
+    usage: "secapi situations watch [--situation-ids <ids>] [--types <types>] [--tickers <tickers>] (--email <address> | --use-org-webhooks) [--name <name>]",
+    summary: "Create a durable Special Situations monitor. Choose direct email or explicitly acknowledge delivery through configured organization-level webhook or stream destinations. Broad watches emit lifecycle snapshots; exact situation watches also carry filing provenance.",
+    flags: ["--situation-ids <ids>", "--types <types>", "--subtypes <subtypes>", "--statuses <statuses>", "--tickers <tickers>", "--sectors <sectors>", "--email <address>", "--use-org-webhooks", "--name <name>"],
+    examples: ["secapi situations watch --tickers AAPL,MSFT --types merger,tender_offer --use-org-webhooks", "secapi situations watch --situation-ids sit_abc123 --email you@example.com"],
+  },
+  "situations underwrite": {
+    usage: "secapi situations underwrite --situation-id <id>",
+    summary: "Retrieve the deterministic, source-cited underwriting pack for one situation.",
+    flags: ["--situation-id <id>"],
+    examples: ["secapi situations underwrite --situation-id sit_abc123"],
+  },
+  "situations export": {
+    usage: "secapi situations export --situation-id <id>",
+    summary: "Render a source-cited Markdown Copy-for-LLM brief for one situation.",
+    flags: ["--situation-id <id>"],
+    examples: ["secapi situations export --situation-id sit_abc123"],
+  },
+  "situations feed": {
+    usage: "secapi situations feed [--types <t1,t2>] [--categories <c1,c2>] [--tickers <AAPL>] [--since <date>] [--limit <n>] [--response-mode compact|standard|verbose|agent]",
+    summary: "Reverse-chronological feed of situation-related filing events.",
+    flags: ["--types <list>", "--categories <list>", "--tickers <list>", "--since <date>", "--cursor <cursor>", "--limit <n>", "--response-mode compact|standard|verbose|agent"],
+    examples: ["secapi situations feed --types merger --limit 25"],
+  },
+  "situations calendar": {
+    usage: "secapi situations calendar [--types <t1,t2>] [--date-types <record,vote,expiry,expected_close>] [--tickers <AAPL>] [--days <n>] [--limit <n>]",
+    summary: "Upcoming situation dates (record, vote, expiry, expected close).",
+    flags: ["--types <list>", "--date-types <list>", "--tickers <list>", "--days <n>", "--cursor <cursor>", "--limit <n>"],
+    examples: ["secapi situations calendar --date-types vote,expected_close --days 30"],
+  },
+  "situations stats": {
+    usage: "secapi situations stats [--window <window>]",
+    summary: "Aggregate counts across situation types and statuses.",
+    flags: ["--window <window>"],
+    examples: ["secapi situations stats --window 90d"],
+  },
+  "situations performance": {
+    usage: "secapi situations performance [--types <t1,t2>] [--window <window>] [--group-by type|subtype]",
+    summary: "Closed-situation performance cohorts grouped by type or subtype.",
+    flags: ["--types <list>", "--window <window>", "--group-by type|subtype"],
+    examples: ["secapi situations performance --group-by subtype"],
+  },
+  "filings events": {
+    usage: "secapi filings events [--forms <forms>] [--categories <cats>] [--tickers <tickers>] [--limit <n>]",
+    summary: "Persisted AI-tagged 8-K/6-K filing feed (StockInsights-style insights). Cursor-paginated, replayable, one durable row per tagged filing.",
+    flags: ["--forms <forms>", "--categories <cats>", "--tickers <tickers>", "--date-from <date>", "--date-to <date>", "--cursor <cursor>", "--limit <n>", "--response-mode compact|standard|verbose|agent"],
+    examples: ["secapi filings events --forms 8-K --tickers AAPL --limit 25"],
+  },
+  "filings diff": {
+    usage: "secapi filings diff --ticker <symbol> --form <form> [--from <selector>] [--to <selector>] [--sections <keys>]",
+    summary: "Filing-diff v2 report: auto prior-period pairing, per-section change badges, word-level redline hunks, and materiality scores across two filings of the same form.",
+    flags: ["--ticker <symbol>", "--form <form>", "--from <selector>", "--to <selector>", "--sections <keys>", "--include-hunks true|false", "--response-mode compact|standard|verbose|agent"],
+    examples: ["secapi filings diff --ticker AAPL --form 10-K", "secapi filings diff --ticker MSFT --form 10-Q --sections item_1a"],
+  },
+  "filings transcripts": {
+    usage: "secapi filings transcripts [--tickers <tickers>] [--cik <cik>] [--fiscal-period <period>] [--limit <n>]",
+    summary: "Persisted earnings-transcript store: speaker attribution, prepared-remarks/Q&A segmentation, and summaries extracted from EX-99 materials.",
+    flags: ["--tickers <tickers>", "--cik <cik>", "--fiscal-period <period>", "--date-from <date>", "--date-to <date>", "--cursor <cursor>", "--limit <n>", "--response-mode compact|standard|verbose|agent"],
+    examples: ["secapi filings transcripts --tickers AAPL --limit 4"],
+  },
+  "filings guidance": {
+    usage: "secapi filings guidance [--tickers <tickers>] [--metric <metric>] [--direction <dir>] [--limit <n>]",
+    summary: "Structured guidance store: metric, direction, target period, and value ranges extracted from earnings materials and transcripts.",
+    flags: ["--tickers <tickers>", "--cik <cik>", "--metric <metric>", "--direction raised|lowered|reaffirmed|initiated|withdrawn", "--fiscal-period <period>", "--date-from <date>", "--date-to <date>", "--cursor <cursor>", "--limit <n>", "--response-mode compact|standard|verbose|agent"],
+    examples: ["secapi filings guidance --tickers AAPL --metric revenue", "secapi filings guidance --tickers MSFT --direction raised"],
+  },
+  "filings coverage": {
+    usage: "secapi filings coverage --ticker <symbol> | --cik <cik> [--date-from <date>] [--date-to <date>]",
+    summary: "AI coverage-report composer: single-issuer rollup over the persisted filings-intelligence stores (tagged events, guidance, transcripts, footnote newness).",
+    flags: ["--ticker <symbol>", "--cik <cik>", "--date-from <date>", "--date-to <date>", "--response-mode compact|standard|verbose|agent"],
+    examples: ["secapi filings coverage --ticker AAPL"],
+  },
   "entities resolve": {
     usage: "secapi entities resolve --ticker <symbol> | --cik <cik> | --query <name>",
     summary: "Resolve ticker, CIK, or company name to best-match SEC API entity metadata.",
@@ -1784,61 +1945,43 @@ const COMMAND_HELP: Record<string, CommandHelp> = {
   },
   "filings latest": {
     usage: "secapi filings latest --ticker <symbol> [--form <form>]",
-    summary: "Retrieve the latest filing for an issuer, optionally limited to a form type.",
+    summary: "Fetch the latest filing for an issuer and optional form type.",
     flags: ["--ticker <symbol>", "--cik <cik>", "--form <form>"],
     examples: ["secapi filings latest --ticker AAPL --form 10-K"],
   },
   "sections get": {
     usage: "secapi sections get --ticker <symbol> --form 10-K --section <item>",
-    summary: "Retrieve a named section, such as item_1a or item_7, from the latest matching filing.",
+    summary: "Extract a filing section such as item_1a or item_7 from the latest matching filing.",
     flags: ["--ticker <symbol>", "--cik <cik>", "--form <form>", "--section <item>", "--view default|compact|agent"],
     examples: ["secapi sections get --ticker AAPL --form 10-K --section item_1a --view agent"],
   },
   "search fulltext": {
     usage: "secapi search fulltext --q <query> [--form <form>] [--limit <n>]",
-    summary: "Search filing text by keyword.",
+    summary: "Run keyword search across filing text.",
     flags: ["--q <query>", "--form <form>", "--ticker <symbol>", "--limit <n>"],
     examples: ["secapi search fulltext --q \"supply chain\" --form 10-K --limit 10"],
   },
   "search semantic": {
     usage: "secapi search semantic --q <query> [--mode keyword|semantic|hybrid] [--view default|compact|agent]",
-    summary: "Search filing text with keyword, semantic, or hybrid retrieval.",
+    summary: "Run semantic or hybrid filing search with response-shape controls.",
     flags: ["--q <query>", "--mode keyword|semantic|hybrid", "--view default|compact|agent", "--limit <n>"],
     examples: ["secapi search semantic --q \"supplier concentration\" --mode hybrid --view agent"],
   },
   "statements get": {
     usage: "secapi statements get --ticker <symbol> --statement <income|balance|cash|all> [--period annual|quarterly]",
-    summary: "Retrieve normalized income, balance-sheet, cash-flow, or combined financial statements.",
+    summary: "Retrieve normalized financial statements.",
     flags: ["--ticker <symbol>", "--cik <cik>", "--statement <name>", "--period <period>", "--limit <n>"],
     examples: ["secapi statements get --ticker AAPL --statement all --period annual --limit 1"],
   },
-  "facts get": {
-    usage: "secapi facts get --ticker <symbol> --tag <tag> [--taxonomy <taxonomy>]",
-    summary: "Retrieve an XBRL fact across an issuer's filings.",
-    flags: ["--ticker <symbol>", "--cik <cik>", "--tag <tag>", "--taxonomy <taxonomy>", "--form <form>"],
-    examples: ["secapi facts get --ticker AAPL --tag Assets --form 10-K"],
-  },
-  "factors catalog": {
-    usage: "secapi factors catalog [--category <category>]",
-    summary: "List available factors, optionally limited to a category.",
-    flags: ["--category <category>", "--response-mode compact|standard|verbose", "--include <fields>"],
-    examples: ["secapi factors catalog --category style --response-mode compact --include trust"],
-  },
-  "factors history": {
-    usage: "secapi factors history --factor <key> [--range <range>]",
-    summary: "Retrieve return history for one factor.",
-    flags: ["--factor <key>", "--range <range>", "--response-mode compact|standard|verbose", "--include <fields>"],
-    examples: ["secapi factors history --factor VALUE --response-mode compact"],
-  },
   "traces get": {
     usage: "secapi traces get --trace-id <trace_id>",
-    summary: "Retrieve one trace referenced by a filing-derived response.",
+    summary: "Hydrate a single trace reference from a filing-derived response.",
     flags: ["--trace-id <trace_id>"],
     examples: ["secapi traces get --trace-id trc_..."],
   },
   "traces list": {
     usage: "secapi traces list --ids <trace_id_1,trace_id_2>",
-    summary: "Retrieve multiple trace references in one request.",
+    summary: "Hydrate multiple trace references in one request.",
     flags: ["--ids <comma-separated trace ids>"],
     examples: ["secapi traces list --ids trc_1,trc_2"],
   },
@@ -1856,21 +1999,9 @@ const COMMAND_HELP: Record<string, CommandHelp> = {
   },
   "portfolio analyze": {
     usage: "secapi portfolio analyze --holdings-json <json> | --holdings-file <path>",
-    summary: "Analyze factor exposure for holdings supplied as JSON or a JSON file.",
+    summary: "Analyze portfolio factor exposure from a holdings payload.",
     flags: ["--holdings-json <json>", "--holdings-file <path>", "--benchmark-label <label>", "--benchmark-holdings-file <path>", "--keys <factor keys>"],
     examples: ["secapi portfolio analyze --holdings-file holdings.json --benchmark-label SPY --benchmark-holdings-file benchmark.json --keys VALUE,QUALITY"],
-  },
-  "portfolio attribution": {
-    usage: "secapi portfolio attribution --holdings-json <json> | --holdings-file <path>",
-    summary: "Attribute a portfolio's return to factor exposures over a selected period.",
-    flags: ["--holdings-json <json>", "--holdings-file <path>", "--window <window>", "--frequency <frequency>"],
-    examples: ["secapi portfolio attribution --holdings-file holdings.json --window 1y --frequency monthly --response-mode compact"],
-  },
-  "portfolio hedge": {
-    usage: "secapi portfolio hedge --holdings-json <json> | --holdings-file <path>",
-    summary: "Generate factor hedge candidates for a holdings portfolio.",
-    flags: ["--holdings-json <json>", "--holdings-file <path>", "--objective factor_neutral|min_drawdown|regime_aware"],
-    examples: ["secapi portfolio hedge --holdings-file holdings.json --objective factor_neutral --response-mode compact"],
   },
   "agents personas": {
     usage: "secapi agents personas [--json]",
@@ -1885,7 +2016,7 @@ const COMMAND_HELP: Record<string, CommandHelp> = {
   },
   examples: {
     usage: "secapi examples [--json=false]",
-    summary: "Print local starter workflows for people and coding agents without calling the API.",
+    summary: "Print safe starter workflows for humans and coding agents without making an API request.",
     flags: ["--json"],
     examples: ["secapi examples", "secapi examples --json=false"],
   },
@@ -1959,19 +2090,19 @@ const COMMAND_HELP: Record<string, CommandHelp> = {
   },
   init: {
     usage: "secapi init --client <claude-code|claude-desktop|cursor|windsurf|project> [--print]",
-    summary: "Write hosted-MCP configuration for a supported agent client, or preview it with --print.",
+    summary: "Write or print the hosted-MCP config for an agent client.",
     flags: ["--client <name>", "--print", STDIN_FLAG_NAME],
     examples: ["secapi init --client cursor --print"],
   },
   "mcp install": {
     usage: "secapi mcp install --client <claude-code|claude-desktop|cursor|windsurf|project> [--print]",
-    summary: "Alias for secapi init.",
+    summary: "Alias for agent-client MCP setup via secapi init.",
     flags: ["--client <name>", "--print", STDIN_FLAG_NAME],
     examples: ["secapi mcp install --client claude-code"],
   },
   "agent-context": {
     usage: "secapi agent-context",
-    summary: "Emit a machine-readable command inventory for coding agents.",
+    summary: "Emit machine-readable CLI discovery metadata for coding agents.",
   },
   chat: {
     usage: "secapi chat",
@@ -1994,13 +2125,13 @@ const GROUP_HELP: Record<string, string[]> = {
   skills: ["skills list", "skills run"],
   diagnostics: ["doctor", "diagnostics request", "diagnostics deliveries-summary"],
   entities: ["entities resolve"],
-  facts: ["facts get"],
-  factors: ["factors catalog", "factors history", "factors exposures", "factors valuations"],
-  filings: ["filings search", "filings latest"],
-  macro: ["macro search", "macro indicators", "macro high-signal-pack", "macro releases", "macro calendar", "macro forecasts", "macro regimes", "macro credit-ratings", "macro credit-rating"],
+  factors: ["factors exposures", "factors valuations"],
+  filings: ["filings search", "filings latest", "filings events", "filings diff", "filings transcripts", "filings guidance", "filings coverage"],
+  macro: ["macro search", "macro indicators", "macro high-signal-pack", "macro releases", "macro calendar", "macro forecasts", "macro regimes", "macro credit-ratings", "macro credit-rating", "macro overview", "macro all", "macro company-exposure"],
+  situations: ["situations list", "situations issues", "situations issue", "situations by-form", "situations feed", "situations calendar", "situations stats", "situations performance", "situations get", "situations filings", "situations summary", "situations watch", "situations underwrite", "situations export"],
   mcp: ["mcp install"],
   limits: ["limits show"],
-  portfolio: ["portfolio analyze", "portfolio attribution", "portfolio hedge"],
+  portfolio: ["portfolio analyze"],
   search: ["search fulltext", "search semantic"],
   sections: ["sections get"],
   setup: ["init", "mcp install", "agent-context", "examples", "completion"],
@@ -2072,8 +2203,12 @@ const IMPLEMENTED_COMMAND_KEYS = new Set([
   "examples",
   "events enforcement",
   "events export",
+  "events auditor-changes",
+  "events ipo",
   "events list",
   "events ma",
+  "events officer-changes",
+  "events restatements",
   "events voting-results",
   "facts get",
   "factors bulk-download",
@@ -2097,9 +2232,14 @@ const IMPLEMENTED_COMMAND_KEYS = new Set([
   "factors sparklines",
   "factors valuation-stocks",
   "factors valuations",
+  "filings coverage",
+  "filings diff",
+  "filings events",
+  "filings guidance",
   "filings latest",
   "filings render",
   "filings search",
+  "filings transcripts",
   "forms 144",
   "funds nport-holdings",
   "health",
@@ -2122,12 +2262,15 @@ const IMPLEMENTED_COMMAND_KEYS = new Set([
   "memory add",
   "memory list",
   "memory clear",
+  "macro all",
   "macro calendar",
+  "macro company-exposure",
   "macro credit-rating",
   "macro credit-ratings",
   "macro forecasts",
   "macro high-signal-pack",
   "macro indicators",
+  "macro overview",
   "macro regimes",
   "macro releases",
   "macro search",
@@ -2137,6 +2280,7 @@ const IMPLEMENTED_COMMAND_KEYS = new Set([
   "models factor-analysis",
   "monitors create",
   "monitors delete",
+  "situations watch",
   "monitors get",
   "monitors list",
   "monitors matches",
@@ -2156,6 +2300,19 @@ const IMPLEMENTED_COMMAND_KEYS = new Set([
   "search semantic",
   "sections get",
   "sections search",
+  "situations calendar",
+  "situations feed",
+  "situations by-form",
+  "situations filings",
+  "situations get",
+  "situations issue",
+  "situations issues",
+  "situations list",
+  "situations performance",
+  "situations stats",
+  "situations summary",
+  "situations underwrite",
+  "situations export",
   "skills list",
   "skills run",
   "statements get",
@@ -2201,6 +2358,7 @@ const EXTRA_KNOWN_OPTION_FLAGS = [
   "--compact",
   "--constraints-file",
   "--constraints-json",
+  "--countries",
   "--country",
   "--cursor",
   "--cusip",
@@ -2237,6 +2395,8 @@ const EXTRA_KNOWN_OPTION_FLAGS = [
   "--filed-at-to",
   "--filing-date",
   "--filing-year",
+  "--fiscal-period",
+  "--fiscal_period",
   "--form",
   "--form-type",
   "--format",
@@ -2247,6 +2407,7 @@ const EXTRA_KNOWN_OPTION_FLAGS = [
   "--holdings-file",
   "--holdings-json",
   "--horizons",
+  "--id",
   "--ids",
   "--include",
   "--include-attribution",
@@ -2293,6 +2454,8 @@ const EXTRA_KNOWN_OPTION_FLAGS = [
   "--overall-risk",
   "--output",
   "--path",
+  "--penalty-max",
+  "--penalty-min",
   "--period",
   "--period-ended-from",
   "--period-ended-to",
@@ -2314,6 +2477,7 @@ const EXTRA_KNOWN_OPTION_FLAGS = [
   "--request-id",
   "--request-summary",
   "--response-mode",
+  "--respondent",
   "--return-url",
   "--scenario-key",
   "--scopes",
@@ -2330,6 +2494,7 @@ const EXTRA_KNOWN_OPTION_FLAGS = [
   "--statement",
   "--status",
   "--stream-id",
+  "--submission-file-limit",
   "--success-url",
   "--symbol",
   "--symbols",
@@ -2346,6 +2511,7 @@ const EXTRA_KNOWN_OPTION_FLAGS = [
   "--unit",
   "--units",
   "--version",
+  "--violation-type",
   "--view",
   "--webhook-id",
   "--webhook-url",
@@ -2635,6 +2801,7 @@ const AGENT_CONTEXT_COMMAND_OVERRIDES: Record<string, AgentContextCommandOverrid
   "schedule add": { auth: "none", mutates: true, output: "json", requiredFlags: ["--when", "--run"], examples: ['secapi schedule add --when "every weekday 7am" --run "filings latest --ticker AAPL" --notify-webhook https://example.com/hook'] },
   "schedule list": { auth: "none", output: "json", examples: ["secapi schedule list"] },
   "schedule remove": { auth: "none", mutates: true, output: "json", examples: ["secapi schedule remove sch_..."] },
+  "situations underwrite": { requiredFlags: ["--situation-id"], examples: ["secapi situations underwrite --situation-id sit_abc123"] },
   // mutates: true because --execute re-spawns whatever command was scheduled
   // (potentially mutating) — the same bridge-bypass class of risk `layouts
   // run` has, and the same fix: this must never look safe to run remotely.
@@ -2679,6 +2846,7 @@ const AGENT_CONTEXT_COMMAND_OVERRIDES: Record<string, AgentContextCommandOverrid
   "monitors delete": { mutates: true, requiredFlags: ["--monitor-id"], examples: ["secapi monitors delete --monitor-id mon_..."] },
   "monitors get": { requiredFlags: ["--monitor-id"], examples: ["secapi monitors get --monitor-id mon_..."] },
   "monitors matches": { requiredFlags: ["--monitor-id"], examples: ["secapi monitors matches --monitor-id mon_... --limit 10"] },
+  "situations watch": { mutates: true, requiredFlags: ["--situation-ids|--types|--tickers|--sectors|--statuses|--subtypes", "--email|--use-org-webhooks"], examples: ["secapi situations watch --tickers AAPL,MSFT --types merger,tender_offer --use-org-webhooks"] },
   "owners 13f": { requiredFlags: ["--cik"], examples: ["secapi owners 13f --cik 0001067983 --limit 25"] },
   "owners compare-13f": { requiredFlags: ["--cik"], examples: ["secapi owners compare-13f --cik 0001067983"] },
   "portfolio analyze": { requiredFlags: ["--holdings-json|--holdings-file"], examples: ["secapi portfolio analyze --holdings-file holdings.json --benchmark-label SPY --benchmark-holdings-file benchmark.json --keys VALUE,QUALITY"] },
@@ -2690,6 +2858,8 @@ const AGENT_CONTEXT_COMMAND_OVERRIDES: Record<string, AgentContextCommandOverrid
   "search semantic": { requiredFlags: ["--q|--query"], examples: ["secapi search semantic --q \"supplier concentration\" --mode hybrid --view agent"] },
   "sections get": { requiredFlags: ["--ticker|--cik", "--section"], examples: ["secapi sections get --ticker AAPL --form 10-K --section item_1a --view agent"] },
   "sections search": { requiredFlags: ["--q|--query"], examples: ["secapi sections search --ticker AAPL --q risk --form 10-K"] },
+  "situations issue": { requiredFlags: ["--issue"], examples: ["secapi situations issue --issue 42"] },
+  "situations issues": { examples: ["secapi situations issues --limit 12"] },
   "skills list": { auth: "none", examples: ["secapi skills list"] },
   "skills run": {
     auth: "none",
@@ -4183,6 +4353,46 @@ async function main() {
     return
   }
 
+  if (group === "situations" && command === "watch") {
+    const situationIds = getListFlag("--situation-ids") ?? getListFlag("--situation-id")
+    const types = getListFlag("--types")
+    const subtypes = getListFlag("--subtypes")
+    const statuses = getListFlag("--statuses")
+    const tickers = getListFlag("--tickers")
+    const sectors = getListFlag("--sectors")
+    if (![situationIds, types, subtypes, statuses, tickers, sectors].some((value) => value?.length)) {
+      throw new Error("Usage: secapi situations watch --situation-ids <ids> | --types <types> | --tickers <tickers> (--email <address> | --use-org-webhooks)")
+    }
+    const filters = {
+      ...(situationIds?.length ? { situationIds } : {}),
+      ...(types?.length ? { types } : {}),
+      ...(subtypes?.length ? { subtypes } : {}),
+      ...(statuses?.length ? { statuses } : {}),
+      ...(tickers?.length ? { tickers } : {}),
+      ...(sectors?.length ? { sectors } : {}),
+    }
+    const email = getFlag("--email")
+    const useOrganizationWebhooks = hasFlag("--use-org-webhooks")
+    if (Boolean(email) === useOrganizationWebhooks) {
+      throw new Error("Choose exactly one delivery destination: --email <address> or --use-org-webhooks")
+    }
+    const body = {
+      name: getFlag("--name") ?? "Special Situations watch",
+      query: "situations.watch",
+      searchMode: "situation" as const,
+      filters,
+      delivery: email
+        ? { type: "email" as const, config: { to: email } }
+        : { type: "webhook" as const, config: { organizationEventFanout: true as const } },
+    }
+    if (wantsDryRun) {
+      mutationDryRun("situations watch", { method: "POST", path: "/v1/monitors", body })
+      return
+    }
+    renderer.resource("monitors", await apiClient.createMonitor(body))
+    return
+  }
+
   if (group === "monitors" && command === "list") {
     renderer.resource("monitors", await apiClient.listMonitors({ limit: getNumberFlag("--limit") }))
     return
@@ -4367,12 +4577,16 @@ async function main() {
   if (group === "owners" && command === "13f") {
     const cik = getFlag("--cik")
     if (!cik) throw new Error("--cik is required")
+    const view = getResponseViewFlag()
+    if (view === "compact") {
+      throw new Error("--view compact is not supported for owners 13f; use --view agent or omit --view")
+    }
     print(await apiClient.latest13F({
       cik,
       reportDate: getFlag("--report-date") ?? undefined,
       filingDate: getFlag("--filing-date") ?? undefined,
       limit: getFlag("--limit") ? Number(getFlag("--limit")) : undefined,
-      view: getResponseViewFlag(),
+      view,
     }))
     return
   }
@@ -4423,8 +4637,11 @@ async function main() {
     print(await apiClient.offerings({
       ticker: getFlag("--ticker"),
       cik: getFlag("--cik"),
+      forms: getListFlag("--forms"),
       date_from: getFlag("--date-from") ?? undefined,
       date_to: getFlag("--date-to") ?? undefined,
+      submission_file_limit: getNumberFlag("--submission-file-limit"),
+      cursor: getFlag("--cursor") ?? undefined,
       limit: getFlag("--limit") ? Number(getFlag("--limit")) : undefined,
       view: getResponseViewFlag(),
     }))
@@ -4447,10 +4664,69 @@ async function main() {
     print(await apiClient.enforcementActions({
       query: getFlag("--query") ?? undefined,
       source_type: getEnforcementSourceTypeFlag(),
+      violation_type: getEnforcementViolationTypeFlag(),
+      respondent: getFlag("--respondent") ?? undefined,
+      ticker: getFlag("--ticker"),
+      cik: getFlag("--cik"),
+      penalty_min: getNumberFlag("--penalty-min"),
+      penalty_max: getNumberFlag("--penalty-max"),
       date_from: getFlag("--date-from") ?? undefined,
       date_to: getFlag("--date-to") ?? undefined,
+      cursor: getFlag("--cursor") ?? undefined,
       limit: getFlag("--limit") ? Number(getFlag("--limit")) : undefined,
       view: getResponseViewFlag(),
+    }))
+    return
+  }
+
+  if (group === "events" && command === "ipo") {
+    print(await apiClient.ipoEvents({
+      ticker: getFlag("--ticker"),
+      cik: getFlag("--cik"),
+      date_from: getFlag("--date-from") ?? undefined,
+      date_to: getFlag("--date-to") ?? undefined,
+      submission_file_limit: getNumberFlag("--submission-file-limit"),
+      cursor: getFlag("--cursor") ?? undefined,
+      limit: getNumberFlag("--limit"),
+    }))
+    return
+  }
+
+  if (group === "events" && command === "restatements") {
+    print(await apiClient.restatementEvents({
+      ticker: getFlag("--ticker"),
+      cik: getFlag("--cik"),
+      date_from: getFlag("--date-from") ?? undefined,
+      date_to: getFlag("--date-to") ?? undefined,
+      submission_file_limit: getNumberFlag("--submission-file-limit"),
+      cursor: getFlag("--cursor") ?? undefined,
+      limit: getNumberFlag("--limit"),
+    }))
+    return
+  }
+
+  if (group === "events" && command === "auditor-changes") {
+    print(await apiClient.auditorChangeEvents({
+      ticker: getFlag("--ticker"),
+      cik: getFlag("--cik"),
+      date_from: getFlag("--date-from") ?? undefined,
+      date_to: getFlag("--date-to") ?? undefined,
+      submission_file_limit: getNumberFlag("--submission-file-limit"),
+      cursor: getFlag("--cursor") ?? undefined,
+      limit: getNumberFlag("--limit"),
+    }))
+    return
+  }
+
+  if (group === "events" && command === "officer-changes") {
+    print(await apiClient.officerChangeEvents({
+      ticker: getFlag("--ticker"),
+      cik: getFlag("--cik"),
+      date_from: getFlag("--date-from") ?? undefined,
+      date_to: getFlag("--date-to") ?? undefined,
+      submission_file_limit: getNumberFlag("--submission-file-limit"),
+      cursor: getFlag("--cursor") ?? undefined,
+      limit: getNumberFlag("--limit"),
     }))
     return
   }
@@ -4639,6 +4915,98 @@ async function main() {
     return
   }
 
+  // Situations plane (OMNI-5122, WS16). Billable authed reads over the
+  // SEC-derived special-situations dataset. `list`/`feed` accept --response-mode.
+  if (group === "situations" && command === "list") {
+    print(await apiClient.listSituations({
+      types: getListFlag("--types"),
+      subtypes: getListFlag("--subtypes"),
+      statuses: getListFlag("--statuses"),
+      tickers: getListFlag("--tickers"),
+      forms: getListFlag("--forms"),
+      sectors: getListFlag("--sectors"),
+      market_cap: getListFlag("--market-cap"),
+      country: getFlag("--country") ?? undefined,
+      announced_from: getFlag("--announced-from") ?? undefined,
+      announced_to: getFlag("--announced-to") ?? undefined,
+      updated_from: getFlag("--updated-from") ?? undefined,
+      enrich: getEnumFlag("--enrich", ["true", "false"], "situations enrich"),
+      cursor: getFlag("--cursor") ?? undefined,
+      limit: getNumberFlag("--limit"),
+      response_mode: getSituationResponseModeFlag(),
+    }))
+    return
+  }
+
+  if (group === "situations" && command === "feed") {
+    print(await apiClient.situationsFeed({
+      types: getListFlag("--types"),
+      categories: getListFlag("--categories"),
+      tickers: getListFlag("--tickers"),
+      since: getFlag("--since") ?? undefined,
+      cursor: getFlag("--cursor") ?? undefined,
+      limit: getNumberFlag("--limit"),
+      response_mode: getSituationResponseModeFlag(),
+    }))
+    return
+  }
+
+  if (group === "situations" && command === "issues") {
+    print(await apiClient.situationsIssues({
+      limit: getNumberFlag("--limit"),
+    }))
+    return
+  }
+
+  if (group === "situations" && command === "issue") {
+    const issue = getFlag("--issue")
+    if (!issue) throw new Error("Usage: secapi situations issue --issue <number-or-slug>")
+    print(await apiClient.situationIssue(issue))
+    return
+  }
+
+  if (group === "situations" && command === "underwrite") {
+    const situationId = getFlag("--situation-id") ?? getFlag("--id")
+    if (!situationId) throw new Error("Usage: secapi situations underwrite --situation-id <id>")
+    print(await apiClient.underwriteSituation(situationId))
+    return
+  }
+
+  if (group === "situations" && command === "calendar") {
+    print(await apiClient.situationsCalendar({
+      types: getListFlag("--types"),
+      date_types: getListFlag("--date-types"),
+      tickers: getListFlag("--tickers"),
+      days: getNumberFlag("--days"),
+      cursor: getFlag("--cursor") ?? undefined,
+      limit: getNumberFlag("--limit"),
+    }))
+    return
+  }
+
+  if (group === "situations" && command === "stats") {
+    print(await apiClient.situationsStats({ window: getFlag("--window") ?? undefined }))
+    return
+  }
+
+  if (group === "situations" && command === "performance") {
+    print(await apiClient.situationsPerformance({
+      types: getListFlag("--types"),
+      window: getFlag("--window") ?? undefined,
+      group_by: getEnumFlag("--group-by", ["type", "subtype"] as const, "situation group_by"),
+    }))
+    return
+  }
+
+  if (group === "situations" && command === "get") {
+    const situationId = getFlag("--situation-id") ?? getFlag("--id")
+    if (!situationId) throw new Error("Usage: secapi situations get --situation-id <id>")
+    print(await apiClient.getSituation(situationId, {
+      enrich: getEnumFlag("--enrich", ["true", "false"], "situations enrich"),
+    }))
+    return
+  }
+
   if (group === "funds" && command === "nport-holdings") {
     print(await apiClient.nportHoldings({
       ticker: getFlag("--ticker"),
@@ -4807,6 +5175,164 @@ async function main() {
     const country = getFlag("--country")
     if (!country) throw new Error("--country is required")
     print(await apiClient.macroCreditRating(country))
+    return
+  }
+
+  if (group === "macro" && command === "overview") {
+    print(await apiClient.macroOverview({
+      country: getFlag("--country"),
+      ...macroResponseParams(),
+    }))
+    return
+  }
+
+  if (group === "macro" && command === "all") {
+    print(await apiClient.macroAll({
+      country: getFlag("--country") ?? getFlag("--countries"),
+      indicator_type: getEnumFlag("--indicator-type", ["growth", "inflation", "labor", "rates", "trade", "fiscal", "housing", "sentiment", "money", "other"], "macro indicator type"),
+      indicator: getFlag("--indicator") ?? getFlag("--indicator-key"),
+      frequency: getEnumFlag("--frequency", ["daily", "weekly", "monthly", "quarterly", "annual"], "macro frequency"),
+      date_from: getFlag("--date-from") ?? getFlag("--date_from"),
+      date_to: getFlag("--date-to") ?? getFlag("--date_to"),
+      cursor: getFlag("--cursor"),
+      limit: getNumberFlag("--limit"),
+      format: getEnumFlag("--format", ["json", "csv"], "macro export format"),
+    }))
+    return
+  }
+
+  if (group === "macro" && command === "company-exposure") {
+    const ticker = getFlag("--ticker") ?? getFlag("--symbol")
+    const cik = getFlag("--cik")
+    if (!ticker && !cik) throw new Error("--ticker or --cik is required")
+    print(await apiClient.companyMacroExposure({
+      ticker,
+      cik,
+      country: getFlag("--country"),
+      lookback: getFlag("--lookback"),
+      period: getEnumFlag("--period", ["annual", "quarterly"], "macro exposure period"),
+    }))
+    return
+  }
+
+  if (group === "situations" && command === "by-form") {
+    const form = getFlag("--form")
+    if (!form) throw new Error("--form is required")
+    print(await apiClient.situationsByForm(form, {
+      subtypes: getFlag("--subtypes"),
+      statuses: getFlag("--statuses"),
+      tickers: getFlag("--tickers"),
+      sectors: getFlag("--sectors"),
+      market_cap: getFlag("--market-cap"),
+      country: getFlag("--country"),
+      announced_from: getFlag("--announced-from"),
+      announced_to: getFlag("--announced-to"),
+      updated_from: getFlag("--updated-from"),
+      enrich: getEnumFlag("--enrich", ["true", "false"], "situations enrich"),
+      cursor: getNumberFlag("--cursor"),
+      limit: getNumberFlag("--limit"),
+      ...macroResponseParams(),
+    }))
+    return
+  }
+
+  if (group === "situations" && command === "filings") {
+    const situationId = getFlag("--situation-id") ?? getFlag("--id")
+    if (!situationId) throw new Error("--situation-id is required")
+    print(await apiClient.situationFilings(situationId, {
+      cursor: getNumberFlag("--cursor"),
+      limit: getNumberFlag("--limit"),
+    }))
+    return
+  }
+
+  if (group === "situations" && command === "summary") {
+    const situationId = getFlag("--situation-id") ?? getFlag("--id")
+    if (!situationId) throw new Error("--situation-id is required")
+    print(await apiClient.situationSummary(situationId))
+    return
+  }
+
+  if (group === "situations" && command === "export") {
+    const situationId = getFlag("--situation-id") ?? getFlag("--id")
+    if (!situationId) throw new Error("--situation-id is required")
+    printRaw(await apiClient.exportSituation(situationId))
+    return
+  }
+
+  // --- Filings-intelligence commands (WS11) ---
+  if (group === "filings" && command === "events") {
+    print(await apiClient.filingEvents({
+      forms: getFlag("--forms"),
+      categories: getFlag("--categories"),
+      tickers: getFlag("--tickers"),
+      date_from: getFlag("--date-from") ?? getFlag("--date_from"),
+      date_to: getFlag("--date-to") ?? getFlag("--date_to"),
+      cursor: getNumberFlag("--cursor"),
+      limit: getNumberFlag("--limit"),
+      ...macroResponseParams(),
+    }))
+    return
+  }
+
+  if (group === "filings" && command === "diff") {
+    const ticker = getFlag("--ticker")
+    const form = getFlag("--form")
+    if (!ticker) throw new Error("--ticker is required")
+    if (!form) throw new Error("--form is required")
+    print(await apiClient.filingDiff({
+      ticker,
+      form,
+      from: getFlag("--from"),
+      to: getFlag("--to"),
+      sections: getFlag("--sections"),
+      include_hunks: getEnumFlag("--include-hunks", ["true", "false"], "include hunks"),
+      ...macroResponseParams(),
+    }))
+    return
+  }
+
+  if (group === "filings" && command === "transcripts") {
+    print(await apiClient.filingTranscripts({
+      tickers: getFlag("--tickers"),
+      cik: getFlag("--cik"),
+      fiscal_period: getFlag("--fiscal-period") ?? getFlag("--fiscal_period"),
+      date_from: getFlag("--date-from") ?? getFlag("--date_from"),
+      date_to: getFlag("--date-to") ?? getFlag("--date_to"),
+      cursor: getNumberFlag("--cursor"),
+      limit: getNumberFlag("--limit"),
+      ...macroResponseParams(),
+    }))
+    return
+  }
+
+  if (group === "filings" && command === "guidance") {
+    print(await apiClient.filingGuidance({
+      tickers: getFlag("--tickers"),
+      cik: getFlag("--cik"),
+      metric: getFlag("--metric"),
+      direction: getEnumFlag("--direction", ["raised", "lowered", "reaffirmed", "initiated", "withdrawn"], "guidance direction"),
+      fiscal_period: getFlag("--fiscal-period") ?? getFlag("--fiscal_period"),
+      date_from: getFlag("--date-from") ?? getFlag("--date_from"),
+      date_to: getFlag("--date-to") ?? getFlag("--date_to"),
+      cursor: getNumberFlag("--cursor"),
+      limit: getNumberFlag("--limit"),
+      ...macroResponseParams(),
+    }))
+    return
+  }
+
+  if (group === "filings" && command === "coverage") {
+    const ticker = getFlag("--ticker")
+    const cik = getFlag("--cik")
+    if (!ticker && !cik) throw new Error("--ticker or --cik is required")
+    print(await apiClient.filingCoverage({
+      ticker,
+      cik,
+      date_from: getFlag("--date-from") ?? getFlag("--date_from"),
+      date_to: getFlag("--date-to") ?? getFlag("--date_to"),
+      ...macroResponseParams(),
+    }))
     return
   }
 
@@ -5467,13 +5993,12 @@ async function main() {
     "Compatibility alias: omni-sec",
     "",
     "Start here:",
-    "  secapi health                         # check the selected API origin; no authentication required",
-    "  secapi doctor                         # check origin, credentials, health, account context, and MCP setup",
-    "  secapi examples                       # print runnable starter workflows without calling the API",
-    "  secapi agent-context                  # print a machine-readable command inventory for agents",
-    "  secapi support bundle                 # create a redacted diagnostics bundle for support",
-    "  secapi config show                    # inspect local configuration and credential sources",
-    "  secapi config profiles                # list profiles without exposing credentials",
+    "  secapi doctor                         # diagnose base URL, auth, health, account, and MCP setup",
+    "  secapi examples                       # starter workflows for humans and agents",
+    "  secapi agent-context                  # machine-readable command inventory for agents",
+    "  secapi support bundle                 # redacted setup + doctor bundle for support handoffs",
+    "  secapi config show                    # local config/auth-source summary; no API request",
+    "  secapi config profiles                # list no-secret profiles; no API request",
     "",
     "Core workflows:",
     "  secapi entities resolve --ticker AAPL",
@@ -5600,9 +6125,13 @@ async function main() {
     "",
     "  # Agent-mode endpoints (add --view agent for compact shape)",
     "  secapi forms 144 --ticker AAPL --limit 10 [--view agent]",
-    "  secapi offerings list --ticker NVDA --limit 10 [--view agent]",
+    "  secapi offerings list --ticker NVDA --forms S-1,424B4 --submission-file-limit 8 --limit 10 [--view agent]",
     "  secapi events ma --ticker MSFT --limit 10 [--view agent]",
-    "  secapi events enforcement --query fraud --limit 10 [--view agent]",
+    "  secapi events enforcement --violation-type fraud --date-from 2026-01-01 --limit 10 [--view agent]",
+    "  secapi events ipo --ticker RDDT --limit 10",
+    "  secapi events restatements --ticker AAPL --limit 10",
+    "  secapi events auditor-changes --ticker AAPL --limit 10",
+    "  secapi events officer-changes --ticker MSFT --limit 10",
     "  secapi events voting-results --ticker MSFT --limit 10 [--view agent]",
     "  secapi funds nport-holdings --ticker VTI --limit 25 [--view agent]",
     "  secapi companies subsidiaries --ticker AAPL [--view agent]",

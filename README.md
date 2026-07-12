@@ -1,8 +1,8 @@
 # SEC API CLI
 
 Query SEC filings, filing text, financial statements, XBRL facts, factor data,
-and traces from your terminal. The CLI writes JSON by default, so the same
-commands work in shells, scripts, and agent workflows.
+special situations, and traces from your terminal. The CLI writes JSON by
+default, so the same commands work in shells, scripts, and agent workflows.
 
 Run bare `secapi` in an interactive terminal to open the REPL. Piped, CI, and flagged invocations remain one-shot commands. Set credentials in the environment before opening the REPL: its command runner does not accept `--api-key-stdin` or `--bearer-token-stdin`.
 
@@ -50,6 +50,10 @@ secapi statements get --ticker AAPL --statement all --period annual --limit 1
 
 # Retrieve a single XBRL fact across filings.
 secapi facts get --ticker AAPL --tag Assets --form 10-K
+
+# List and export source-cited special situations.
+secapi situations list --types merger --limit 10
+secapi situations export --situation-id sit_...
 ```
 
 Use `--request-summary` when a script needs request metadata on stderr while

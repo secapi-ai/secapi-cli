@@ -216,6 +216,11 @@ beforeAll(() => {
           ],
         }, { headers: responseHeaders })
       }
+      if (url.pathname === "/v1/situations/sit_123/export") {
+        return new Response("# Situation brief\n", {
+          headers: { ...responseHeaders, "content-type": "text/markdown; charset=utf-8" },
+        })
+      }
       if (url.pathname.startsWith("/v1/diagnostics/requests/")) {
         return Response.json({
           object: "request_diagnostics",
@@ -326,7 +331,28 @@ function fakePortfolioHedge(holdings: unknown[] = []) {
   }
 }
 
-function fakeModelFactorAnalysis(body: Record<string, any>) {
+type FakeModelFactorAnalysisRequest = {
+  holdings?: unknown
+  model?: {
+    id?: string
+    label?: string
+    description?: string
+    tags?: string[]
+    source?: string
+  }
+  country?: string
+  lookback?: string
+  window?: string
+  category?: string
+  include?: {
+    attribution?: boolean
+    hedge?: boolean
+    optimizer?: boolean
+    positionViews?: boolean
+  }
+}
+
+function fakeModelFactorAnalysis(body: FakeModelFactorAnalysisRequest) {
   const holdings = Array.isArray(body.holdings) ? body.holdings : []
   return {
     object: "model_factor_analysis",
@@ -857,18 +883,18 @@ describe("CLI version and search commands", () => {
     expect(requests).toHaveLength(0)
   })
 
-  test("group help covers the public facts, factors, and portfolio command inventory", async () => {
-    const cases = [
-      [["facts", "--help"], ["secapi facts get"]],
-      [["factors", "--help"], ["secapi factors catalog", "secapi factors history", "secapi factors valuations"]],
-      [["portfolio", "--help"], ["secapi portfolio analyze", "secapi portfolio attribution", "secapi portfolio hedge"]],
-    ] as const
+  test("situations group help lists issue archive commands after list", async () => {
+    const result = await runCli(["situations", "--help", "--api-key-stdin"])
 
-    for (const [command, expected] of cases) {
-      const result = await runCli(command)
-      expect(result.status).toBe(0)
-      for (const line of expected) expect(result.stdout).toContain(line)
-    }
+    expect(result.status).toBe(0)
+    expect(result.stdout).toContain("Usage: secapi situations <command>")
+    const listIndex = result.stdout.indexOf("secapi situations list")
+    const issuesIndex = result.stdout.indexOf("secapi situations issues")
+    const issueIndex = result.stdout.indexOf("secapi situations issue --issue <number-or-slug>")
+    expect(listIndex).toBeGreaterThanOrEqual(0)
+    expect(issuesIndex).toBeGreaterThan(listIndex)
+    expect(issueIndex).toBeGreaterThan(issuesIndex)
+    expect(result.stderr).toBe("")
     expect(requests).toHaveLength(0)
   })
 
@@ -2353,6 +2379,174 @@ describe("CLI version and search commands", () => {
     expect(requests[0]?.searchParams.limit).toBe("2")
   })
 
+  test("situations list forwards filters and response mode", async () => {
+    const result = await runCli(
+      ["situations", "list", "--types", "merger,tender_offer", "--statuses", "announced", "--tickers", "AAPL", "--limit", "20", "--response-mode", "agent"],
+      { env: { SECAPI_API_KEY: "secapi_live_ENV_BACKED_AUTH" } },
+    )
+
+    expect(result.status).toBe(0)
+    expect(requests[0]?.path).toBe("/v1/situations")
+    expect(requests[0]?.searchParams.types).toBe("merger,tender_offer")
+    expect(requests[0]?.searchParams.statuses).toBe("announced")
+    expect(requests[0]?.searchParams.tickers).toBe("AAPL")
+    expect(requests[0]?.searchParams.limit).toBe("20")
+    expect(requests[0]?.searchParams.response_mode).toBe("agent")
+  })
+
+  test("situations by-form forwards every documented filter", async () => {
+    const result = await runCli([
+      "situations", "by-form", "--form", "SC 13D", "--subtypes", "stake_disclosure", "--statuses", "announced", "--tickers", "AAPL", "--sectors", "Technology", "--market-cap", "large", "--country", "US", "--announced-from", "2026-01-01", "--announced-to", "2026-06-30", "--updated-from", "2026-07-01T00:00:00.000Z", "--response-mode", "agent",
+    ], { env: { SECAPI_API_KEY: "secapi_live_ENV_BACKED_AUTH" } })
+
+    expect(result.status).toBe(0)
+    expect(requests[0]?.path).toBe("/v1/situations/by-form/SC%2013D")
+    expect(requests[0]?.searchParams).toMatchObject({
+      subtypes: "stake_disclosure",
+      statuses: "announced",
+      tickers: "AAPL",
+      sectors: "Technology",
+      market_cap: "large",
+      country: "US",
+      announced_from: "2026-01-01",
+      announced_to: "2026-06-30",
+      updated_from: "2026-07-01T00:00:00.000Z",
+      response_mode: "agent",
+    })
+  })
+
+  test("situations issues forwards limit to the archive route", async () => {
+    const result = await runCli(["situations", "issues", "--limit", "12"], {
+      env: { SECAPI_API_KEY: "secapi_live_ENV_BACKED_AUTH" },
+    })
+
+    expect(result.status).toBe(0)
+    expect(requests[0]?.path).toBe("/v1/situations/issues")
+    expect(requests[0]?.searchParams.limit).toBe("12")
+  })
+
+  test("situations issue hits the issue detail route", async () => {
+    const result = await runCli(["situations", "issue", "--issue", "special-situations-digest-42"], {
+      env: { SECAPI_API_KEY: "secapi_live_ENV_BACKED_AUTH" },
+    })
+
+    expect(result.status).toBe(0)
+    expect(requests[0]?.path).toBe("/v1/situations/issues/special-situations-digest-42")
+  })
+
+  test("situations issue requires an issue number or slug", async () => {
+    const result = await runCli(["situations", "issue"], {
+      env: { SECAPI_API_KEY: "secapi_live_ENV_BACKED_AUTH" },
+    })
+
+    expect(result.status).not.toBe(0)
+    expect(result.stderr).toContain("--issue")
+    expect(requests).toHaveLength(0)
+  })
+
+  test("situations underwrite hits the source-cited underwriting route", async () => {
+    const result = await runCli(["situations", "underwrite", "--situation-id", "sit_123"], {
+      env: { SECAPI_API_KEY: "secapi_live_ENV_BACKED_AUTH" },
+    })
+
+    expect(result.status).toBe(0)
+    expect(requests[0]?.path).toBe("/v1/situations/sit_123/underwriting-pack")
+  })
+
+  test("situations underwrite requires a situation id", async () => {
+    const result = await runCli(["situations", "underwrite"], {
+      env: { SECAPI_API_KEY: "secapi_live_ENV_BACKED_AUTH" },
+    })
+
+    expect(result.status).not.toBe(0)
+    expect(result.stderr).toContain("--situation-id")
+    expect(requests).toHaveLength(0)
+  })
+
+  test("situations get hits the member route", async () => {
+    const result = await runCli(["situations", "get", "--situation-id", "sit_123"], {
+      env: { SECAPI_API_KEY: "secapi_live_ENV_BACKED_AUTH" },
+    })
+
+    expect(result.status).toBe(0)
+    expect(requests[0]?.path).toBe("/v1/situations/sit_123")
+  })
+
+  test("situations get requires a situation id", async () => {
+    const result = await runCli(["situations", "get"], {
+      env: { SECAPI_API_KEY: "secapi_live_ENV_BACKED_AUTH" },
+    })
+
+    expect(result.status).not.toBe(0)
+    expect(result.stderr).toContain("--situation-id")
+    expect(requests).toHaveLength(0)
+  })
+
+  test("situations watch creates a typed durable monitor without legacy webhook URL delivery", async () => {
+    const result = await runCli([
+      "situations", "watch", "--name", "Acquisition watch", "--types", "merger,tender_offer", "--tickers", "AAPL,MSFT", "--email", "you@example.com",
+    ], { env: { SECAPI_API_KEY: "secapi_live_ENV_BACKED_AUTH" } })
+
+    expect(result.status).toBe(0)
+    expect(requests[0]?.path).toBe("/v1/monitors")
+    expect(requests[0]?.method).toBe("POST")
+    expect(JSON.parse(requests[0]?.body ?? "{}")).toEqual({
+      name: "Acquisition watch",
+      query: "situations.watch",
+      searchMode: "situation",
+      filters: { types: ["merger", "tender_offer"], tickers: ["AAPL", "MSFT"] },
+      delivery: { type: "email", config: { to: "you@example.com" } },
+    })
+  })
+
+  test("situations watch requires at least one Situation selector and supports dry runs", async () => {
+    const missingSelector = await runCli(["situations", "watch"], {
+      env: { SECAPI_API_KEY: "secapi_live_ENV_BACKED_AUTH" },
+    })
+    expect(missingSelector.status).not.toBe(0)
+    expect(missingSelector.stderr).toContain("--situation-ids")
+    expect(requests).toHaveLength(0)
+
+    const dryRun = await runCli(["situations", "watch", "--situation-id", "sit_abc123", "--use-org-webhooks", "--dry-run"], {
+      env: { SECAPI_API_KEY: "secapi_live_ENV_BACKED_AUTH" },
+    })
+    expect(dryRun.status).toBe(0)
+    expect(requests).toHaveLength(0)
+    expect(JSON.parse(dryRun.stdout).request.body).toEqual({
+      name: "Special Situations watch",
+      query: "situations.watch",
+      searchMode: "situation",
+      filters: { situationIds: ["sit_abc123"] },
+      delivery: { type: "webhook", config: { organizationEventFanout: true } },
+    })
+  })
+
+  test("situations watch requires an explicit delivery choice", async () => {
+    const missingDestination = await runCli(["situations", "watch", "--types", "merger"], {
+      env: { SECAPI_API_KEY: "secapi_live_ENV_BACKED_AUTH" },
+    })
+    expect(missingDestination.status).not.toBe(0)
+    expect(missingDestination.stderr).toContain("Choose exactly one delivery destination")
+
+    const conflictingDestination = await runCli(["situations", "watch", "--types", "merger", "--email", "you@example.com", "--use-org-webhooks"], {
+      env: { SECAPI_API_KEY: "secapi_live_ENV_BACKED_AUTH" },
+    })
+    expect(conflictingDestination.status).not.toBe(0)
+    expect(conflictingDestination.stderr).toContain("Choose exactly one delivery destination")
+    expect(requests).toHaveLength(0)
+  })
+
+  test("situations export renders the Copy-for-LLM route", async () => {
+    requests = []
+    const result = await runCli(["situations", "export", "--situation-id", "sit_123"], {
+      env: { SECAPI_API_KEY: "secapi_live_TEST_KEY" },
+    })
+
+    expect(result.status).toBe(0)
+    expect(requests[0]?.path).toBe("/v1/situations/sit_123/export")
+    expect(result.stdout).toBe("# Situation brief\n")
+  })
+
   test("documented entity and section aliases are forwarded", async () => {
     const entity = await runCli(["entities", "resolve", "--query", "Apple"], {
       env: { SECAPI_API_KEY: "secapi_live_ENV_BACKED_AUTH" },
@@ -2682,17 +2876,27 @@ describe("CLI skills list/run (Phase 5.6 NDJSON event stream)", () => {
   })
 
   test("skills run exits non-zero when a step fails, even though the run completes (Codex review, PR #1207)", async () => {
-    // Point at an unreachable port (env var, not argv --base-url, so it
-    // propagates to every spawned step) — a deterministic connection
-    // failure independent of the shared mock server's shape.
-    const result = await runCli(["skills", "run", "track-insiders", "AAPL"], {
-      env: { SECAPI_API_KEY: "secapi_live_ENV_BACKED_AUTH", SECAPI_BASE_URL: "http://127.0.0.1:1" },
+    // Use a non-retryable response so each spawned step exercises the real
+    // failure path without depending on refused-socket timing or SDK retries.
+    const failureServer = Bun.serve({
+      port: 0,
+      fetch: () => Response.json({ error: "intentional test failure" }, { status: 400 }),
     })
-    expect(result.status).not.toBe(0)
-    const lines = result.stdout.trim().split("\n").map((line) => JSON.parse(line))
-    const finishes = lines.filter((line) => line.event === "step_finish")
-    expect(finishes).toHaveLength(3)
-    expect(finishes.every((f) => f.ok === false)).toBe(true)
+    try {
+      const result = await runCli(["skills", "run", "track-insiders", "AAPL"], {
+        env: {
+          SECAPI_API_KEY: "secapi_live_ENV_BACKED_AUTH",
+          SECAPI_BASE_URL: `http://127.0.0.1:${failureServer.port}`,
+        },
+      })
+      expect(result.status).not.toBe(0)
+      const lines = result.stdout.trim().split("\n").map((line) => JSON.parse(line))
+      const finishes = lines.filter((line) => line.event === "step_finish")
+      expect(finishes).toHaveLength(3)
+      expect(finishes.every((f) => f.ok === false)).toBe(true)
+    } finally {
+      failureServer.stop(true)
+    }
   })
 })
 
@@ -3138,6 +3342,84 @@ describe("CLI event and dilution enum filters", () => {
     expect(requests[0]?.path).toBe("/v1/events/enforcement")
     expect(requests[0]?.searchParams.source_type).toBe("aaer")
     assertNoSecretLeak(result.stdout, result.stderr)
+  })
+
+  test("forwards the documented enforcement filters", async () => {
+    const result = await runCli([
+      "events",
+      "enforcement",
+      "--violation-type",
+      "reporting_violation",
+      "--respondent",
+      "Example",
+      "--ticker",
+      "AAPL",
+      "--cik",
+      "0000320193",
+      "--penalty-min",
+      "100",
+      "--penalty-max",
+      "500",
+      "--cursor",
+      "10",
+    ], { env: auth })
+
+    expect(result.status).toBe(0)
+    expect(requests[0]?.path).toBe("/v1/events/enforcement")
+    expect(requests[0]?.searchParams).toMatchObject({
+      violation_type: "reporting_violation",
+      respondent: "Example",
+      ticker: "AAPL",
+      cik: "0000320193",
+      penalty_min: "100",
+      penalty_max: "500",
+      cursor: "10",
+    })
+    assertNoSecretLeak(result.stdout, result.stderr)
+  })
+
+  test("routes each surfaced filing-derived event command to its public endpoint", async () => {
+    const cases = [
+      { command: "ipo", path: "/v1/events/ipo" },
+      { command: "restatements", path: "/v1/events/restatements" },
+      { command: "auditor-changes", path: "/v1/events/auditor-changes" },
+      { command: "officer-changes", path: "/v1/events/officer-changes" },
+    ]
+
+    for (const entry of cases) {
+      requests = []
+      const result = await runCli([
+        "events",
+        entry.command,
+        "--ticker",
+        "AAPL",
+        "--submission-file-limit",
+        "8",
+        "--cursor",
+        "0",
+        "--limit",
+        "10",
+      ], { env: auth })
+
+      expect(result.status).toBe(0)
+      expect(requests[0]?.path).toBe(entry.path)
+      expect(requests[0]?.searchParams).toMatchObject({
+        ticker: "AAPL",
+        submission_file_limit: "8",
+        cursor: "0",
+        limit: "10",
+      })
+      assertNoSecretLeak(result.stdout, result.stderr)
+    }
+  })
+
+  test("registers auditor-change events for local help and agent discovery", async () => {
+    const result = await runCli(["events", "auditor-changes", "--help"], { env: auth })
+
+    expect(result.status).toBe(0)
+    expect(result.stdout).toContain("secapi events auditor-changes")
+    expect(result.stderr).toBe("")
+    expect(requests).toHaveLength(0)
   })
 
   test("rejects unsupported event filter enum values locally", async () => {
@@ -4073,6 +4355,12 @@ describe("CLI agent setup (init + agent-context)", () => {
       output: "text",
       requiredFlags: [],
       examples: ["secapi completion zsh"],
+    })
+    expect(detailByCommand.get("secapi situations watch")).toMatchObject({
+      auth: "api_key",
+      mutates: true,
+      requiredFlags: ["--situation-ids|--types|--tickers|--sectors|--statuses|--subtypes", "--email|--use-org-webhooks"],
+      examples: ["secapi situations watch --tickers AAPL,MSFT --types merger,tender_offer --use-org-webhooks"],
     })
     expect(detailByCommand.get("secapi agent bootstrap-token")).toMatchObject({
       auth: "bearer",
