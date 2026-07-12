@@ -1,7 +1,7 @@
 {
   "name": "@secapi/cli",
-  "version": "1.2.0",
-  "description": "SEC API CLI for SEC data shaped for investors and agents",
+  "version": "1.2.1",
+  "description": "Query SEC filings, financial data, factor data, and traces from the terminal",
   "type": "module",
   "bin": {
     "secapi": "dist/index.js",
@@ -38,7 +38,7 @@
   "license": "MIT",
   "homepage": "https://secapi.ai/developers",
   "bugs": {
-    "url": "https://docs.secapi.ai/support"
+    "url": "https://secapi.ai/support"
   },
   "repository": {
     "type": "git",
