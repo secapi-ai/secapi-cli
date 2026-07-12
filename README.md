@@ -4,6 +4,8 @@ Query SEC filings, filing text, financial statements, XBRL facts, factor data,
 and traces from your terminal. The CLI writes JSON by default, so the same
 commands work in shells, scripts, and agent workflows.
 
+Run bare `secapi` in an interactive terminal to open the REPL. Piped, CI, and flagged invocations remain one-shot commands. Set credentials in the environment before opening the REPL: its command runner does not accept `--api-key-stdin` or `--bearer-token-stdin`.
+
 ## Install and verify
 
 ```bash

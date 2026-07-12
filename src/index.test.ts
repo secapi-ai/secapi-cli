@@ -857,6 +857,21 @@ describe("CLI version and search commands", () => {
     expect(requests).toHaveLength(0)
   })
 
+  test("group help covers the public facts, factors, and portfolio command inventory", async () => {
+    const cases = [
+      [["facts", "--help"], ["secapi facts get"]],
+      [["factors", "--help"], ["secapi factors catalog", "secapi factors history", "secapi factors valuations"]],
+      [["portfolio", "--help"], ["secapi portfolio analyze", "secapi portfolio attribution", "secapi portfolio hedge"]],
+    ] as const
+
+    for (const [command, expected] of cases) {
+      const result = await runCli(command)
+      expect(result.status).toBe(0)
+      for (const line of expected) expect(result.stdout).toContain(line)
+    }
+    expect(requests).toHaveLength(0)
+  })
+
   test("examples prints starter workflows locally for agents and humans", async () => {
     const json = await runCli(["examples"], {
       env: { SECAPI_API_KEY: "secapi_live_ENV_BACKED_AUTH" },
