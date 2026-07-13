@@ -1702,7 +1702,7 @@ type CommandHelp = {
 const COMMAND_HELP: Record<string, CommandHelp> = {
   health: {
     usage: "secapi health",
-    summary: "Check API reachability without authentication. A successful JSON response includes ok: true; this does not validate your account or API key.",
+    summary: "Check API reachability. Credentials are not required, but configured credentials are sent when present. A successful JSON response includes ok: true; it does not guarantee your account or API key is valid.",
   },
   doctor: {
     usage: "secapi doctor",
@@ -5993,7 +5993,7 @@ async function main() {
     "Compatibility alias: omni-sec",
     "",
     "Start here:",
-    "  secapi health                         # no-auth reachability check; success JSON includes ok: true",
+    "  secapi health                         # reachability check; credentials optional, configured credentials are sent",
     "  secapi doctor                         # diagnose base URL, auth source, health, and optional account context",
     "  secapi examples                       # starter workflows for humans and agents",
     "  secapi agent-context                  # machine-readable command inventory for agents",
