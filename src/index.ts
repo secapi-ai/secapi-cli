@@ -119,7 +119,7 @@ const CLI_EXAMPLES: CliExample[] = [
   {
     id: "diagnose-setup",
     title: "Diagnose local setup",
-    goal: "Check the active API origin, credential source, health, account context, and hosted MCP URL without printing secrets.",
+    goal: "Check the active API origin, credential source, health, and hosted MCP URL without printing secrets. Account context is checked only when a credential is configured.",
     command: "secapi doctor",
     auth: "optional_api_key",
     callsApi: true,
@@ -1702,11 +1702,11 @@ type CommandHelp = {
 const COMMAND_HELP: Record<string, CommandHelp> = {
   health: {
     usage: "secapi health",
-    summary: "Check API health. This command is safe to run without authentication.",
+    summary: "Check API reachability. Credentials are not required, but configured credentials are sent when present. A successful JSON response includes ok: true; it does not guarantee your account or API key is valid.",
   },
   doctor: {
     usage: "secapi doctor",
-    summary: "Run safe CLI diagnostics for base URL, auth, health, account context, and hosted MCP setup.",
+    summary: "Report the base URL and credential source without printing secrets, check health, and check account context only when a credential is configured.",
     examples: ["secapi doctor"],
   },
   login: {
@@ -1945,7 +1945,7 @@ const COMMAND_HELP: Record<string, CommandHelp> = {
   },
   "filings latest": {
     usage: "secapi filings latest --ticker <symbol> [--form <form>]",
-    summary: "Fetch the latest filing for an issuer and optional form type.",
+    summary: "Fetch the latest filing for an issuer and optional form type. Requires an API credential; add --request-summary to capture request diagnostics on stderr.",
     flags: ["--ticker <symbol>", "--cik <cik>", "--form <form>"],
     examples: ["secapi filings latest --ticker AAPL --form 10-K"],
   },
@@ -5993,7 +5993,8 @@ async function main() {
     "Compatibility alias: omni-sec",
     "",
     "Start here:",
-    "  secapi doctor                         # diagnose base URL, auth, health, account, and MCP setup",
+    "  secapi health                         # reachability check; credentials optional, configured credentials are sent",
+    "  secapi doctor                         # diagnose base URL, auth source, health, and optional account context",
     "  secapi examples                       # starter workflows for humans and agents",
     "  secapi agent-context                  # machine-readable command inventory for agents",
     "  secapi support bundle                 # redacted setup + doctor bundle for support handoffs",
@@ -6031,7 +6032,8 @@ async function main() {
     "  --request-summary                    # print request metadata JSON to stderr",
     "",
     "Environment:",
-    "  SECAPI_API_KEY, SECAPI_BEARER_TOKEN, SECAPI_BASE_URL, SECAPI_PROFILE, SECAPI_CONFIG_FILE",
+    "  SECAPI_API_KEY is sent as x-api-key. SECAPI_BEARER_TOKEN is for bearer-authenticated commands.",
+    "  SECAPI_BASE_URL, SECAPI_PROFILE, SECAPI_CONFIG_FILE configure the endpoint and no-secret profiles.",
     `  Use ${STDIN_FLAG_NAME} or ${STDIN_BEARER_FLAG_NAME} for CI/agents; never pass credentials as argv flags.`,
   ]
 
