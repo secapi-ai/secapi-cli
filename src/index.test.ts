@@ -741,6 +741,17 @@ describe("CLI version and search commands", () => {
     expect(result.stdout).toContain("Usage: secapi filings latest --ticker")
     expect(result.stdout).toContain("--form <form>")
     expect(result.stdout).toContain("Examples:")
+    expect(result.stdout).toContain("Requires an API credential")
+    expect(result.stderr).toBe("")
+    expect(requests).toHaveLength(0)
+  })
+
+  test("health help makes the no-auth reachability boundary explicit", async () => {
+    const result = await runCli(["health", "--help"])
+
+    expect(result.status).toBe(0)
+    expect(result.stdout).toContain("without authentication")
+    expect(result.stdout).toContain("does not validate your account or API key")
     expect(result.stderr).toBe("")
     expect(requests).toHaveLength(0)
   })
