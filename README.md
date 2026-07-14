@@ -1,8 +1,8 @@
 # SEC API CLI
 
-`secapi` is a command-line client for SEC filings, filing sections, search,
-and other SEC API workflows. It is designed for terminals, scripts, and agent
-workflows.
+`secapi` is the command-line client for SEC filings and financial data. Use it
+to retrieve filings, extract filing sections, search filing text, and run SEC
+API workflows from a terminal, script, or agent.
 
 ## Install
 
@@ -12,7 +12,7 @@ Install the public npm package globally:
 npm install -g @secapi/cli
 ```
 
-Run the fastest successful command:
+Check that the API is reachable:
 
 ```bash
 secapi health
@@ -22,24 +22,49 @@ It needs no credential. A successful response is JSON containing `"ok": true`
 and exits with code `0`. This verifies API reachability only; it does not verify
 your account or API key.
 
-## First request
+## Get started
 
 Create an API key in the [SEC API developer portal](https://secapi.ai/app/api-keys),
-then set it for the current shell session and request a filing:
+then set it for the current shell session and retrieve a filing:
 
 ```bash
 export SECAPI_API_KEY="secapi_live_..."
 secapi filings latest --ticker AAPL --form 10-K --json
 ```
 
-The command exits `0` and writes the latest matching filing response. Add
-`--request-summary` when you need the request ID, trace context, or billing
-headers on stderr. To retrieve a filing section from the same issuer, such as
-risk factors, run:
+The command writes the latest matching filing response and exits `0` on
+success. Add `--request-summary` when you need the request ID, trace context,
+or billing headers on stderr.
+
+## Common workflows
+
+Extract a filing section, such as risk factors:
 
 ```bash
 secapi sections get --ticker AAPL --form 10-K --section item_1a --view agent
 ```
+
+Search filing text:
+
+```bash
+secapi search fulltext --q "supply chain" --form 10-K --limit 10
+```
+
+Retrieve normalized financial statements:
+
+```bash
+secapi statements get --ticker AAPL --statement all --period annual --limit 1
+```
+
+Set up the hosted MCP server for a supported agent client:
+
+```bash
+secapi mcp install --client claude-code
+```
+
+For a machine-readable command inventory, run `secapi agent-context`.
+
+## Credentials
 
 The CLI reads `SECAPI_API_KEY` and sends it as the `x-api-key` header. It
 deliberately rejects API keys supplied as command-line arguments, which can
@@ -63,9 +88,9 @@ secapi examples --json=false
 ```
 
 Run `secapi` without arguments from an interactive terminal to open the
-terminal interface. For commands and scripts, `--json` forces JSON and
-`--output <file>` writes the normal JSON or raw output to a file. The file is
-created with owner-only permissions.
+terminal interface. Commands write JSON to standard output by default;
+`--output <file>` writes normal JSON or raw output to a file with owner-only
+permissions.
 
 ## Failures and retries
 
