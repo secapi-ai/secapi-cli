@@ -1,118 +1,62 @@
 # SEC API CLI
 
-`secapi` is the command-line client for SEC filings and financial data. Use it
-to retrieve filings, extract filing sections, search filing text, and run SEC
-API workflows from a terminal, script, or agent.
+`@secapi/cli` is the command-line client for SEC API. Use it to retrieve filings, filing sections, statements, entity data, and account information from a terminal or an agent runner.
 
-## Install
+[Documentation](https://docs.secapi.ai) · [Get an API key](https://secapi.ai/signup) · [Support](https://secapi.ai/support) · [Status](https://status.secapi.ai)
 
-Install the public npm package globally:
+## Install and make a request
 
 ```bash
 npm install -g @secapi/cli
-```
-
-Check that the API is reachable:
-
-```bash
-secapi health
-```
-
-It needs no credential. A successful response is JSON containing `"ok": true`
-and exits with code `0`. This verifies API reachability only; it does not verify
-your account or API key.
-
-## Get started
-
-Create an API key in the [SEC API developer portal](https://secapi.ai/app/api-keys),
-then set it for the current shell session and retrieve a filing:
-
-```bash
 export SECAPI_API_KEY="secapi_live_..."
-secapi filings latest --ticker AAPL --form 10-K --json
+secapi filings latest --ticker AAPL --form 10-K
 ```
 
-The command writes the latest matching filing response and exits `0` on
-success. Add `--request-summary` when you need the request ID, trace context,
-or billing headers on stderr.
+The command writes JSON to stdout. The response identifies the filing and includes fields such as its form, filing date, accession number, and SEC source URL. Use `--json=false` in an interactive terminal when a compact human-readable summary is preferable.
 
-## Common workflows
-
-Extract a filing section, such as risk factors:
-
-```bash
-secapi sections get --ticker AAPL --form 10-K --section item_1a --view agent
-```
-
-Search filing text:
-
-```bash
-secapi search fulltext --q "supply chain" --form 10-K --limit 10
-```
-
-Retrieve normalized financial statements:
-
-```bash
-secapi statements get --ticker AAPL --statement all --period annual --limit 1
-```
-
-Set up the hosted MCP server for a supported agent client:
-
-```bash
-secapi mcp install --client claude-code
-```
-
-For a machine-readable command inventory, run `secapi agent-context`.
-
-## Credentials
-
-The CLI reads `SECAPI_API_KEY` and sends it as the `x-api-key` header. It
-deliberately rejects API keys supplied as command-line arguments, which can
-leak through shell history and process listings. For a runner that cannot use
-environment variables, pipe a key on standard input instead:
-
-```bash
-printf '%s' "$SECAPI_API_KEY" | secapi filings latest --ticker AAPL --form 10-K --api-key-stdin
-```
-
-`--api-key-stdin` accepts no value; standard input must contain the key. Bearer
-tokens are a separate authentication mode for commands that require them; do
-not pass an API key as `Authorization: Bearer`.
-
-## Discover commands
+## Start here
 
 ```bash
 secapi --help
 secapi filings latest --help
-secapi examples --json=false
+secapi examples
+secapi doctor
 ```
 
-Run `secapi` without arguments from an interactive terminal to open the
-terminal interface. Interactive resource commands render human-readable cards;
-use `--json` when you need parseable output for scripts. Non-interactive and
-piped output is JSON by default. `--output <file>` writes normal JSON or raw
-output to a file with owner-only permissions.
+`doctor` checks the selected API origin, credential source, API health, and account context without printing credential values. `examples` prints starter workflows. Commands accept `--base-url <url>` for a one-off local, staging, or proxy origin.
 
-## Failures and retries
+For CI and agent runners, keep credentials out of command arguments. Set `SECAPI_API_KEY`, or pipe a key with `--api-key-stdin`:
 
-CLI and API failures exit nonzero and print an actionable error on stderr. For
-a failed read request, correct the configuration or service condition and rerun
-it; use `--request-summary` to retain the request ID for support. Do not blindly
-retry mutations. Check that command's `--help` first and use `--dry-run` where
-the command supports it.
+```bash
+printf '%s' "$SECAPI_API_KEY" | secapi health --api-key-stdin
+```
 
-`secapi doctor` reports the configured origin and credential source without
-printing secrets, checks health, and checks account context only when a
-credential is available. `secapi support bundle` produces a redacted diagnostic
-bundle for a support handoff.
+## Agent setup
 
-## Compatibility
+Configure the hosted MCP server for a supported agent client:
 
-Install `@secapi/cli` and use `secapi` in new scripts. `omni-sec` remains a
-compatibility alias.
+```bash
+secapi mcp install --client claude-code
+secapi init --client cursor --print
+secapi agent-context --output secapi-cli-context.json
+```
 
-## Help and documentation
+`agent-context` produces a machine-readable command inventory. `--print` shows generated configuration without writing it. Run `secapi init --help` for the current client list.
 
-- [SEC API documentation](https://docs.secapi.ai)
-- [Developer portal](https://secapi.ai/developers)
-- [Support](https://secapi.ai/support)
+## Factor response modes
+
+Use `--response-mode compact` when you want the smallest useful payload. Compact catalog responses still include readiness/proof summaries. Add `--include trust` only when you need the full trust/provenance envelope plus full methodology/materialization/revision/source-rights objects for citations or checks. For catalog/tool-discovery calls, first narrow with `--category`; `--limit` is available on factor list commands such as `factors extreme-moves`, not `factors catalog`. The full trust envelope can be larger than a simple picker payload.
+
+## Configuration and compatibility
+
+The CLI reads `SECAPI_API_KEY`, `SECAPI_BEARER_TOKEN`, and the optional `SECAPI_BASE_URL`. It defaults to `https://api.secapi.ai`. `SECAPI_PROFILE` and `SECAPI_CONFIG_FILE` select a no-secret profile file; profiles store environment-variable names, not credential values.
+
+The preferred executable is `secapi`. `omni-sec` is installed as a compatibility alias with the same commands. Discover the full surface with `secapi help all`; unknown commands and options fail locally with suggestions.
+
+## Support
+
+Run `secapi support bundle` to create a redacted local diagnostics packet for a support handoff. Include its request ID when contacting [SEC API support](https://secapi.ai/support).
+
+## License
+
+MIT

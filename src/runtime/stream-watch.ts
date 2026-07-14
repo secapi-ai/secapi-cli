@@ -22,8 +22,6 @@ export interface OpenStreamCallbacks {
 
 export interface StreamWatchOptions {
   streamId: string
-  forms?: string[]
-  tickers?: string[]
   /** Stop after this many filing.published events. Undefined = run until the stop signal. */
   maxEvents?: number
   /**
@@ -43,8 +41,6 @@ export interface StreamWatchOptions {
   writeError: (line: string) => void
   openStream: (
     streamId: string,
-    forms: string[] | undefined,
-    tickers: string[] | undefined,
     callbacks: OpenStreamCallbacks,
   ) => StreamHandle
   /** Registers the stop handler (default: process SIGINT). Injectable for tests. */
@@ -83,7 +79,7 @@ export function runStreamWatch(options: StreamWatchOptions): Promise<void> {
       reject(new Error(message))
     }
 
-    handle = options.openStream(options.streamId, options.forms, options.tickers, {
+    handle = options.openStream(options.streamId, {
       onConnected: (event) => {
         consecutiveErrors = 0
         emit(event)

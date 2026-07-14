@@ -8,8 +8,6 @@ function fakeOpenStream(deliver: (callbacks: OpenStreamCallbacks) => void) {
   let closed = false
   const openStream = (
     _streamId: string,
-    _forms: string[] | undefined,
-    _tickers: string[] | undefined,
     callbacks: OpenStreamCallbacks,
   ): StreamHandle => {
     deliver(callbacks)

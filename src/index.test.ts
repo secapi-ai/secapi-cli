@@ -247,6 +247,27 @@ beforeAll(() => {
         const body = JSON.parse(requests.at(-1)?.body || "{}")
         return Response.json(fakeModelFactorAnalysis(body))
       }
+      if (url.pathname === "/v1/fund-letters/ltr_abc123/document" && url.searchParams.get("format") === "pdf") {
+        return new Response(null, {
+          status: 302,
+          headers: { ...responseHeaders, location: `${url.origin}/r2/fund-letters/ltr_abc123.pdf?signature=sig` },
+        })
+      }
+      if (url.pathname === "/r2/fund-letters/ltr_abc123.pdf") {
+        return new Response("%PDF-1.4 fake-fund-letter-bytes", {
+          headers: { "content-type": "application/pdf" },
+        })
+      }
+      if (url.pathname === "/v1/fund-letters/ltr_abc123/document") {
+        return Response.json({
+          object: "fund_letter_document",
+          letterId: "ltr_abc123",
+          pages: [{ page: 1, markdown: "Dear partners," }],
+          sourceSha256: "ab".repeat(32),
+          paginationVersion: 1,
+          pageCount: 1,
+        }, { headers: responseHeaders })
+      }
       if (url.searchParams.get("q") === "server-required-error") {
         return Response.json({
           object: "error",
@@ -684,8 +705,6 @@ describe("CLI version and search commands", () => {
       expect(result.stdout).toContain("Discovery:")
       expect(result.stdout).toContain("secapi config show")
       expect(result.stdout).toContain("secapi config profiles")
-      expect(result.stdout).toContain("credentials optional, configured credentials are sent")
-      expect(result.stdout).not.toContain("no-auth reachability check")
       expect(result.stdout).toContain("secapi help all")
       expect(result.stdout).toContain("--base-url <url>")
       expect(result.stdout).not.toContain("Full command inventory")
@@ -743,18 +762,6 @@ describe("CLI version and search commands", () => {
     expect(result.stdout).toContain("Usage: secapi filings latest --ticker")
     expect(result.stdout).toContain("--form <form>")
     expect(result.stdout).toContain("Examples:")
-    expect(result.stdout).toContain("Requires an API credential")
-    expect(result.stderr).toBe("")
-    expect(requests).toHaveLength(0)
-  })
-
-  test("health help explains optional credentials and its validation boundary", async () => {
-    const result = await runCli(["health", "--help"])
-
-    expect(result.status).toBe(0)
-    expect(result.stdout).toContain("Credentials are not required, but configured credentials are sent when present")
-    expect(result.stdout).toContain("does not guarantee your account or API key is valid")
-    expect(result.stdout).not.toContain("without authentication")
     expect(result.stderr).toBe("")
     expect(requests).toHaveLength(0)
   })
@@ -2427,6 +2434,8 @@ describe("CLI version and search commands", () => {
       updated_from: "2026-07-01T00:00:00.000Z",
       response_mode: "agent",
     })
+    expect(requests[0]?.searchParams.include).toBeUndefined()
+    expect(requests[0]?.searchParams.expand).toBeUndefined()
   })
 
   test("situations issues forwards limit to the archive route", async () => {
@@ -4136,7 +4145,7 @@ describe("CLI portfolio and model factor commands", () => {
     assertNoSecretLeak(result.stdout, result.stderr)
   })
 
-  test("strategy commands post compact factor workflow bodies", async () => {
+  test("strategy factor-rotation command posts compact factor workflow body", async () => {
     const auth = { SECAPI_API_KEY: "secapi_live_ENV_BACKED_AUTH" }
     const rotation = await runCli([
       "strategies",
@@ -4152,21 +4161,7 @@ describe("CLI portfolio and model factor commands", () => {
     expect(rotation.status).toBe(0)
     expect(requests[0]?.path).toBe("/v1/strategies/factor-rotation")
     expect(JSON.parse(requests[0]?.body ?? "{}").limit).toBe(5)
-
-    requests = []
-    const regime = await runCli([
-      "strategies",
-      "regime-screen",
-      "--country",
-      "US",
-      "--lookback",
-      "6m",
-    ], { env: auth })
-
-    expect(regime.status).toBe(0)
-    expect(requests[0]?.path).toBe("/v1/strategies/regime-screen")
-    expect(JSON.parse(requests[0]?.body ?? "{}").lookback).toBe("6m")
-    assertNoSecretLeak(rotation.stdout + regime.stdout, rotation.stderr + regime.stderr)
+    assertNoSecretLeak(rotation.stdout, rotation.stderr)
   })
 })
 
@@ -4599,5 +4594,257 @@ describe("CLI agent setup (init + agent-context)", () => {
     const result = await runCli(["init", "--client", "cursor", "--api-key", "secapi_live_ARGV_SHOULD_NOT_LEAK"])
     expect(result.status).toBe(1)
     assertNoSecretLeak(result.stdout, result.stderr)
+  })
+})
+
+describe("CLI fund-letters commands", () => {
+  const authEnv = { env: { SECAPI_API_KEY: "secapi_live_ENV_BACKED_AUTH" } }
+
+  test("fund-letters list forwards catalog filters", async () => {
+    const result = await runCli([
+      "fund-letters", "list", "--ticker", "AAPL", "--manager-id", "mgr_1", "--letter-type", "hedge_fund_letter",
+      "--source", "fund_website", "--distribution", "fund_published", "--period", "2025Q1", "--year", "2025",
+      "--quarter", "1", "--published-from", "2025-01-01", "--published-to", "2025-06-30",
+      "--since", "2026-01-01T00:00:00Z", "--limit", "10", "--view", "agent",
+    ], authEnv)
+
+    expect(result.status).toBe(0)
+    expect(requests[0]?.path).toBe("/v1/fund-letters")
+    expect(requests[0]?.searchParams).toMatchObject({
+      ticker: "AAPL",
+      manager_id: "mgr_1",
+      letter_type: "hedge_fund_letter",
+      source: "fund_website",
+      distribution: "fund_published",
+      period: "2025Q1",
+      year: "2025",
+      quarter: "1",
+      published_from: "2025-01-01",
+      published_to: "2025-06-30",
+      since: "2026-01-01T00:00:00Z",
+      limit: "10",
+      view: "agent",
+    })
+  })
+
+  test("fund-letters overview fetches the manager briefing", async () => {
+    const result = await runCli(["fund-letters", "overview", "--manager-id", "mgr_abc123"], authEnv)
+    expect(result.status).toBe(0)
+    expect(requests).toHaveLength(1)
+    expect(requests[0]?.path).toBe("/v1/fund-letters/managers/mgr_abc123/overview")
+  })
+
+  test("fund-letters overview requires --manager-id", async () => {
+    const result = await runCli(["fund-letters", "overview"], authEnv)
+    expect(result.status).not.toBe(0)
+    expect(result.stderr).toContain("--manager-id")
+    expect(requests).toHaveLength(0)
+  })
+
+  test("fund-letters list rejects an unknown letter type locally", async () => {
+    const result = await runCli(["fund-letters", "list", "--letter-type", "meme_letter"], authEnv)
+    expect(result.status).not.toBe(0)
+    expect(result.stderr).toContain("fund-letter type")
+    expect(requests).toHaveLength(0)
+  })
+
+  test("fund-letters search forwards q plus filters", async () => {
+    const result = await runCli(["fund-letters", "search", "--q", "variant perception", "--ticker", "NVDA", "--period", "2025Q2", "--limit", "5"], authEnv)
+    expect(result.status).toBe(0)
+    expect(requests[0]?.path).toBe("/v1/fund-letters/search")
+    expect(requests[0]?.searchParams).toMatchObject({ q: "variant perception", ticker: "NVDA", period: "2025Q2", limit: "5" })
+  })
+
+  test("fund-letters search requires a query", async () => {
+    const result = await runCli(["fund-letters", "search"], authEnv)
+    expect(result.status).not.toBe(0)
+    expect(result.stderr).toContain("--q or --query is required")
+    expect(requests).toHaveLength(0)
+  })
+
+  test("fund-letters semantic forwards top-k and the exact-period filters", async () => {
+    // Final /semantic contract: same exact-period filter set as /search plus
+    // top_k — no period_from/period_to range params.
+    const result = await runCli(["fund-letters", "semantic", "--q", "durable pricing power", "--top-k", "10", "--period", "2025Q1", "--ticker", "NVDA"], authEnv)
+    expect(result.status).toBe(0)
+    expect(requests[0]?.path).toBe("/v1/fund-letters/semantic")
+    expect(requests[0]?.searchParams).toMatchObject({
+      q: "durable pricing power",
+      top_k: "10",
+      period: "2025Q1",
+      ticker: "NVDA",
+    })
+  })
+
+  test("fund-letters get hits the member route", async () => {
+    const result = await runCli(["fund-letters", "get", "--letter-id", "ltr_abc123"], authEnv)
+    expect(result.status).toBe(0)
+    expect(requests[0]?.path).toBe("/v1/fund-letters/ltr_abc123")
+  })
+
+  test("fund-letters get requires a letter id", async () => {
+    const result = await runCli(["fund-letters", "get"], authEnv)
+    expect(result.status).not.toBe(0)
+    expect(result.stderr).toContain("--letter-id")
+    expect(requests).toHaveLength(0)
+  })
+
+  test("fund-letters document defaults to the markdown pages JSON and forwards sha", async () => {
+    const result = await runCli(["fund-letters", "document", "--letter-id", "ltr_abc123", "--sha", "cd".repeat(32)], authEnv)
+    expect(result.status).toBe(0)
+    expect(requests[0]?.path).toBe("/v1/fund-letters/ltr_abc123/document")
+    expect(requests[0]?.searchParams.format).toBe("markdown")
+    expect(requests[0]?.searchParams.sha).toBe("cd".repeat(32))
+    const doc = JSON.parse(result.stdout)
+    expect(doc.object).toBe("fund_letter_document")
+    expect(doc.pages[0].markdown).toBe("Dear partners,")
+  })
+
+  test("fund-letters document --format pdf prints the redirect URL without downloading", async () => {
+    const result = await runCli(["fund-letters", "document", "--letter-id", "ltr_abc123", "--format", "pdf"], authEnv)
+    expect(result.status).toBe(0)
+    const redirect = JSON.parse(result.stdout)
+    expect(redirect.object).toBe("fund_letter_document_redirect")
+    expect(redirect.letterId).toBe("ltr_abc123")
+    expect(redirect.status).toBe(302)
+    expect(redirect.url).toContain("/r2/fund-letters/ltr_abc123.pdf")
+    expect(requests.some((request) => request.path.startsWith("/r2/"))).toBe(false)
+  })
+
+  test("fund-letters document --format pdf --out downloads the bytes to a file", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "secapi-fund-letters-"))
+    const outPath = path.join(dir, "letter.pdf")
+    try {
+      const result = await runCli(["fund-letters", "document", "--letter-id", "ltr_abc123", "--format", "pdf", "--out", outPath], authEnv)
+      expect(result.status).toBe(0)
+      const summary = JSON.parse(result.stdout)
+      expect(summary.object).toBe("fund_letter_document_download")
+      expect(summary.path).toBe(outPath)
+      expect(summary.bytes).toBeGreaterThan(0)
+      expect(readFileSync(outPath, "utf8")).toStartWith("%PDF-1.4")
+      expect(requests.some((request) => request.path === "/r2/fund-letters/ltr_abc123.pdf")).toBe(true)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test("fund-letters document rejects --out for markdown output", async () => {
+    const result = await runCli(["fund-letters", "document", "--letter-id", "ltr_abc123", "--out", "letter.json"], authEnv)
+    expect(result.status).not.toBe(0)
+    expect(result.stderr).toContain("--out is only supported with --format pdf")
+    expect(requests).toHaveLength(0)
+  })
+
+  test("fund-letters theses forwards the relationship comma list and thesis filters", async () => {
+    const result = await runCli([
+      "fund-letters", "theses", "--ticker", "AAPL", "--relationship", "long,added", "--stance", "bullish",
+      "--conviction", "high", "--period-from", "2025Q1", "--period-to", "2026Q2", "--limit", "50",
+    ], authEnv)
+    expect(result.status).toBe(0)
+    expect(requests[0]?.path).toBe("/v1/fund-letters/theses")
+    expect(requests[0]?.searchParams).toMatchObject({
+      ticker: "AAPL",
+      relationship: "long,added",
+      stance: "bullish",
+      conviction: "high",
+      period_from: "2025Q1",
+      period_to: "2026Q2",
+      limit: "50",
+    })
+  })
+
+  test("fund-letters managers lists with coverage filters", async () => {
+    const result = await runCli(["fund-letters", "managers", "--q", "value", "--has-13f", "true", "--min-letters", "4"], authEnv)
+    expect(result.status).toBe(0)
+    expect(requests[0]?.path).toBe("/v1/fund-letters/managers")
+    expect(requests[0]?.searchParams).toMatchObject({ q: "value", has_13f: "true", min_letters: "4" })
+  })
+
+  test("fund-letters managers --manager-id hits the member route", async () => {
+    const result = await runCli(["fund-letters", "managers", "--manager-id", "mgr_abc123"], authEnv)
+    expect(result.status).toBe(0)
+    expect(requests[0]?.path).toBe("/v1/fund-letters/managers/mgr_abc123")
+  })
+
+  test("fund-letters funds lists and --fund-id hits the member route", async () => {
+    const listResult = await runCli(["fund-letters", "funds", "--manager-id", "mgr_abc123"], authEnv)
+    expect(listResult.status).toBe(0)
+    expect(requests[0]?.path).toBe("/v1/fund-letters/funds")
+    expect(requests[0]?.searchParams.manager_id).toBe("mgr_abc123")
+
+    requests = []
+    const detailResult = await runCli(["fund-letters", "funds", "--fund-id", "fnd_abc123"], authEnv)
+    expect(detailResult.status).toBe(0)
+    expect(requests[0]?.path).toBe("/v1/fund-letters/funds/fnd_abc123")
+  })
+
+  test("fund-letters companies forwards coverage filters", async () => {
+    const result = await runCli(["fund-letters", "companies", "--min-theses", "3", "--period", "2025Q2"], authEnv)
+    expect(result.status).toBe(0)
+    expect(requests[0]?.path).toBe("/v1/fund-letters/companies")
+    expect(requests[0]?.searchParams).toMatchObject({ min_theses: "3", period: "2025Q2" })
+  })
+
+  test("fund-letters changes forwards since and the types comma list", async () => {
+    const result = await runCli([
+      "fund-letters", "changes", "--since", "2026-07-01T00:00:00Z", "--types", "letter.published,thesis.extracted", "--ticker", "AAPL",
+    ], authEnv)
+    expect(result.status).toBe(0)
+    expect(requests[0]?.path).toBe("/v1/fund-letters/changes")
+    expect(requests[0]?.searchParams).toMatchObject({
+      since: "2026-07-01T00:00:00Z",
+      types: "letter.published,thesis.extracted",
+      ticker: "AAPL",
+    })
+  })
+
+  test("fund-letters group help lists all ten commands without credentials", async () => {
+    const result = await runCli(["fund-letters", "--help", "--api-key-stdin"])
+    expect(result.status).toBe(0)
+    expect(result.stdout).toContain("Usage: secapi fund-letters <command>")
+    for (const commandUsage of [
+      "secapi fund-letters list",
+      "secapi fund-letters search --q <query>",
+      "secapi fund-letters semantic --q <query>",
+      "secapi fund-letters get --letter-id <ltr_...>",
+      "secapi fund-letters document --letter-id <ltr_...>",
+      "secapi fund-letters theses",
+      "secapi fund-letters managers",
+      "secapi fund-letters funds",
+      "secapi fund-letters companies",
+      "secapi fund-letters changes",
+    ]) {
+      expect(result.stdout).toContain(commandUsage)
+    }
+    expect(requests).toHaveLength(0)
+  })
+
+  test("agent-context derives the fund-letters group from the command registry", async () => {
+    const result = await runCli(["agent-context"])
+    expect(result.status).toBe(0)
+    const ctx = JSON.parse(result.stdout)
+    const group = ctx.commandGroups.find((entry: { group: string }) => entry.group === "fund-letters")
+    expect(group).toBeDefined()
+    expect(group.commands).toHaveLength(11)
+    const detailByCommand = new Map(group.details.map((detail: { command: string }) => [detail.command, detail]))
+    expect(detailByCommand.get("secapi fund-letters overview")).toMatchObject({
+      auth: "api_key",
+      mutates: false,
+      output: "json",
+      requiredFlags: ["--manager-id"],
+    })
+    expect(detailByCommand.get("secapi fund-letters get")).toMatchObject({
+      auth: "api_key",
+      mutates: false,
+      output: "json",
+      requiredFlags: ["--letter-id"],
+    })
+    expect(detailByCommand.get("secapi fund-letters search")).toMatchObject({
+      requiredFlags: ["--q|--query"],
+    })
+    expect(detailByCommand.get("secapi fund-letters document")).toMatchObject({
+      mutates: false,
+      requiredFlags: ["--letter-id"],
+    })
   })
 })

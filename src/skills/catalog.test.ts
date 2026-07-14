@@ -9,9 +9,9 @@ const INVALID_RECIPE_PATTERNS = [
 ]
 
 describe("skill catalog", () => {
-  test("has all 9 skill shortcuts with unique slashes", () => {
-    expect(SKILL_SHORTCUTS).toHaveLength(9)
-    expect(new Set(SKILL_SHORTCUTS.map((s) => s.slash)).size).toBe(9)
+  test("has all 8 public skill shortcuts with unique slashes", () => {
+    expect(SKILL_SHORTCUTS).toHaveLength(8)
+    expect(new Set(SKILL_SHORTCUTS.map((s) => s.slash)).size).toBe(8)
   })
 
   test("every shortcut maps to a real skill dir and has steps", () => {

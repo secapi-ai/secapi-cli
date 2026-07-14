@@ -12,7 +12,7 @@ import {
   type AgentPrompt,
   type AgentPromptPersona,
 } from "./generated-contracts/agent-prompts.js"
-import { SecApiClient, type FactorApiResponseMode, type ResponseView } from "@secapi/sdk-js"
+import { SecApiClient, type FactorApiResponseMode, type FundLetterDocumentRedirect, type ResponseView } from "@secapi/sdk-js"
 import { buildCards } from "./render/cards.ts"
 import { buildLoginPlan, NO_KEY_MESSAGE } from "./auth/login.ts"
 import { maskedPrompt } from "./auth/prompt.ts"
@@ -119,7 +119,7 @@ const CLI_EXAMPLES: CliExample[] = [
   {
     id: "diagnose-setup",
     title: "Diagnose local setup",
-    goal: "Check the active API origin, credential source, health, and hosted MCP URL without printing secrets. Account context is checked only when a credential is configured.",
+    goal: "Check the active API origin, credential source, health, account context, and hosted MCP URL without printing secrets.",
     command: "secapi doctor",
     auth: "optional_api_key",
     callsApi: true,
@@ -1702,11 +1702,11 @@ type CommandHelp = {
 const COMMAND_HELP: Record<string, CommandHelp> = {
   health: {
     usage: "secapi health",
-    summary: "Check API reachability. Credentials are not required, but configured credentials are sent when present. A successful JSON response includes ok: true; it does not guarantee your account or API key is valid.",
+    summary: "Check API health. This command is safe to run without authentication.",
   },
   doctor: {
     usage: "secapi doctor",
-    summary: "Report the base URL and credential source without printing secrets, check health, and check account context only when a credential is configured.",
+    summary: "Run safe CLI diagnostics for base URL, auth, health, account context, and hosted MCP setup.",
     examples: ["secapi doctor"],
   },
   login: {
@@ -1816,6 +1816,72 @@ const COMMAND_HELP: Record<string, CommandHelp> = {
     summary: "Revenue-weighted macro sensitivities for a single company: geographic revenue segments crossed with the country macro plane.",
     flags: ["--ticker <symbol>", "--cik <cik>", "--country <country>", "--lookback <window>", "--period annual|quarterly"],
     examples: ["secapi macro company-exposure --ticker AAPL", "secapi macro company-exposure --ticker MSFT --period quarterly"],
+  },
+  "fund-letters list": {
+    usage: "secapi fund-letters list [--ticker <symbol>] [--manager-id <id>] [--period <YYYYQn>] [--letter-type <type>] [--limit <n>]",
+    summary: "List investor letters from hedge funds, partnerships, and registered funds (EDGAR N-CSR/N-CSRS), with manager/fund/company, period, source, and distribution filters.",
+    flags: ["--manager-id <id>", "--fund-id <id>", "--ticker <symbol>", "--cik <cik>", "--letter-type hedge_fund_letter|registered_fund_letter", "--source fund_website|edgar|aggregator", "--distribution public_record|fund_published|third_party", "--period <YYYYQn>", "--year <n>", "--quarter <n>", "--published-from <date>", "--published-to <date>", "--since <iso>", "--sort <sort>", "--cursor <cursor>", "--limit <n>", "--view <mode>"],
+    examples: ["secapi fund-letters list --ticker AAPL --period 2025Q1", "secapi fund-letters list --manager-id mgr_abc123 --letter-type hedge_fund_letter --limit 10"],
+  },
+  "fund-letters search": {
+    usage: "secapi fund-letters search --q <query> [--ticker <symbol>] [--manager-id <id>] [--period <YYYYQn>] [--limit <n>]",
+    summary: "Full-text search over letter bodies. Hits carry page-anchored highlight snippets that verify against the letter's markdown document.",
+    flags: ["--q <query>", "--query <query>", "--manager-id <id>", "--fund-id <id>", "--ticker <symbol>", "--cik <cik>", "--letter-type <type>", "--source <source>", "--distribution <tier>", "--period <YYYYQn>", "--year <n>", "--quarter <n>", "--published-from <date>", "--published-to <date>", "--since <iso>", "--sort <sort>", "--cursor <cursor>", "--limit <n>", "--view <mode>"],
+    examples: ["secapi fund-letters search --q \"variant perception\" --limit 10", "secapi fund-letters search --q moat --ticker NVDA --period 2025Q2"],
+  },
+  "fund-letters semantic": {
+    usage: "secapi fund-letters semantic --q <query> [--top-k <n>] [--manager-id <id>] [--ticker <symbol>] [--period <YYYYQn>]",
+    summary: "Semantic (vector) search over letter content; returns scored chunks with page anchors.",
+    flags: ["--q <query>", "--query <query>", "--top-k <n>", "--manager-id <id>", "--ticker <symbol>", "--period-from <YYYYQn>", "--period-to <YYYYQn>"],
+    examples: ["secapi fund-letters semantic --q \"durable pricing power\" --top-k 10"],
+  },
+  "fund-letters get": {
+    usage: "secapi fund-letters get --letter-id <ltr_...> [--view agent]",
+    summary: "Retrieve one letter: narratives, performance figures, inline theses, and 13F/insider/filings cross-links. Superseded ids resolve via aliases.",
+    flags: ["--letter-id <id>", "--view <mode>"],
+    examples: ["secapi fund-letters get --letter-id ltr_abc123", "secapi fund-letters get --letter-id ltr_abc123 --view agent"],
+  },
+  "fund-letters document": {
+    usage: "secapi fund-letters document --letter-id <ltr_...> [--format pdf|markdown] [--sha <sha256>] [--out <file>]",
+    summary: "Retrieve a letter's document. markdown (default) prints the page-segmented JSON that provenance anchors verify against; pdf prints the presigned redirect URL, or downloads the bytes to --out. third_party letters return document_not_distributable.",
+    flags: ["--letter-id <id>", "--format pdf|markdown", "--sha <sha256>", "--out <file> (pdf only)"],
+    examples: ["secapi fund-letters document --letter-id ltr_abc123 --format markdown", "secapi fund-letters document --letter-id ltr_abc123 --format pdf --out letter.pdf"],
+  },
+  "fund-letters theses": {
+    usage: "secapi fund-letters theses [--ticker <symbol>] [--manager-id <id>] [--relationship <r1,r2>] [--stance <stance>] [--period <YYYYQn>]",
+    summary: "Cross-cutting thesis screen: structured per-company extractions (relationship, stance, conviction, narratives, verbatim anchored quotes) across every letter.",
+    flags: ["--ticker <symbol>", "--cik <cik>", "--manager-id <id>", "--fund-id <id>", "--letter-id <id>", "--relationship <r1,r2>", "--stance bullish|bearish|mixed|neutral", "--conviction high|medium|low|unknown", "--period <YYYYQn>", "--period-from <YYYYQn>", "--period-to <YYYYQn>", "--since <iso>", "--sort <sort>", "--cursor <cursor>", "--limit <n>", "--view <mode>"],
+    examples: ["secapi fund-letters theses --ticker AAPL --relationship long,added", "secapi fund-letters theses --manager-id mgr_abc123 --stance bullish --period 2025Q2"],
+  },
+  "fund-letters managers": {
+    usage: "secapi fund-letters managers [--q <query>] [--strategy <strategy>] [--has-13f true|false] [--min-letters <n>] [--manager-id <mgr_...>]",
+    summary: "List letter-writing managers with coverage stats and 13F cross-links, or fetch one manager profile with --manager-id.",
+    flags: ["--q <query>", "--query <query>", "--strategy <strategy>", "--has-13f true|false", "--min-letters <n>", "--sort <sort>", "--manager-id <id>", "--cursor <cursor>", "--limit <n>", "--view <mode>"],
+    examples: ["secapi fund-letters managers --q greenhaven", "secapi fund-letters managers --has-13f true --min-letters 4", "secapi fund-letters managers --manager-id mgr_abc123"],
+  },
+  "fund-letters overview": {
+    usage: "secapi fund-letters overview --manager-id <mgr_...>",
+    summary: "Fund Overview briefing for one manager: canonical name, description, founders, coverage, latest-letter highlights.",
+    flags: ["--manager-id <mgr_...>  Required. Merged manager ids resolve via aliases."],
+    examples: ["secapi fund-letters overview --manager-id mgr_abc123"],
+  },
+  "fund-letters funds": {
+    usage: "secapi fund-letters funds [--manager-id <id>] [--q <query>] [--fund-id <fnd_...>]",
+    summary: "List funds (optionally one manager's funds), or fetch one fund with --fund-id.",
+    flags: ["--manager-id <id>", "--q <query>", "--query <query>", "--fund-id <id>", "--cursor <cursor>", "--limit <n>", "--view <mode>"],
+    examples: ["secapi fund-letters funds --manager-id mgr_abc123", "secapi fund-letters funds --fund-id fnd_abc123"],
+  },
+  "fund-letters companies": {
+    usage: "secapi fund-letters companies [--q <query>] [--min-theses <n>] [--period <YYYYQn>] [--sort <sort>]",
+    summary: "Company coverage index: every company with at least one thesis, with thesis/manager/letter counts and the latest stance.",
+    flags: ["--q <query>", "--query <query>", "--min-theses <n>", "--period <YYYYQn>", "--sort <sort>", "--cursor <cursor>", "--limit <n>", "--view <mode>"],
+    examples: ["secapi fund-letters companies --min-theses 3 --period 2025Q2"],
+  },
+  "fund-letters changes": {
+    usage: "secapi fund-letters changes [--since <iso>] [--types <t1,t2>] [--ticker <symbol>] [--manager-id <id>] [--limit <n>]",
+    summary: "Keyset-paginated delta feed (letter.published|updated|superseded, thesis.extracted, manager.added) — the poll twin of the fund_letter.* webhooks.",
+    flags: ["--since <iso>", "--types <t1,t2>", "--ticker <symbol>", "--manager-id <id>", "--cursor <cursor>", "--limit <n>"],
+    examples: ["secapi fund-letters changes --since 2026-07-01T00:00:00Z --types letter.published,thesis.extracted"],
   },
   "situations list": {
     usage: "secapi situations list [--types <types>] [--statuses <statuses>] [--tickers <tickers>] [--forms <forms>] [--enrich true|false] [--limit <n>]",
@@ -1945,7 +2011,7 @@ const COMMAND_HELP: Record<string, CommandHelp> = {
   },
   "filings latest": {
     usage: "secapi filings latest --ticker <symbol> [--form <form>]",
-    summary: "Fetch the latest filing for an issuer and optional form type. Requires an API credential; add --request-summary to capture request diagnostics on stderr.",
+    summary: "Fetch the latest filing for an issuer and optional form type.",
     flags: ["--ticker <symbol>", "--cik <cik>", "--form <form>"],
     examples: ["secapi filings latest --ticker AAPL --form 10-K"],
   },
@@ -2127,6 +2193,7 @@ const GROUP_HELP: Record<string, string[]> = {
   entities: ["entities resolve"],
   factors: ["factors exposures", "factors valuations"],
   filings: ["filings search", "filings latest", "filings events", "filings diff", "filings transcripts", "filings guidance", "filings coverage"],
+  "fund-letters": ["fund-letters list", "fund-letters search", "fund-letters semantic", "fund-letters get", "fund-letters document", "fund-letters theses", "fund-letters managers", "fund-letters overview", "fund-letters funds", "fund-letters companies", "fund-letters changes"],
   macro: ["macro search", "macro indicators", "macro high-signal-pack", "macro releases", "macro calendar", "macro forecasts", "macro regimes", "macro credit-ratings", "macro credit-rating", "macro overview", "macro all", "macro company-exposure"],
   situations: ["situations list", "situations issues", "situations issue", "situations by-form", "situations feed", "situations calendar", "situations stats", "situations performance", "situations get", "situations filings", "situations summary", "situations watch", "situations underwrite", "situations export"],
   mcp: ["mcp install"],
@@ -2227,7 +2294,6 @@ const IMPLEMENTED_COMMAND_KEYS = new Set([
   "factors related-stocks",
   "factors returns",
   "factors returns-intraday",
-  "factors screen",
   "factors similarity-pack",
   "factors sparklines",
   "factors valuation-stocks",
@@ -2241,6 +2307,17 @@ const IMPLEMENTED_COMMAND_KEYS = new Set([
   "filings search",
   "filings transcripts",
   "forms 144",
+  "fund-letters changes",
+  "fund-letters companies",
+  "fund-letters document",
+  "fund-letters funds",
+  "fund-letters get",
+  "fund-letters list",
+  "fund-letters managers",
+  "fund-letters overview",
+  "fund-letters search",
+  "fund-letters semantic",
+  "fund-letters theses",
   "funds nport-holdings",
   "health",
   "init",
@@ -2318,7 +2395,6 @@ const IMPLEMENTED_COMMAND_KEYS = new Set([
   "statements get",
   "stocks loadings",
   "strategies factor-rotation",
-  "strategies regime-screen",
   "support bundle",
   "streams create",
   "streams events",
@@ -2358,6 +2434,7 @@ const EXTRA_KNOWN_OPTION_FLAGS = [
   "--compact",
   "--constraints-file",
   "--constraints-json",
+  "--conviction",
   "--countries",
   "--country",
   "--cursor",
@@ -2371,6 +2448,7 @@ const EXTRA_KNOWN_OPTION_FLAGS = [
   "--description",
   "--destination-url",
   "--direction",
+  "--distribution",
   "--dry-run",
   "--effective-date-from",
   "--effective-date-to",
@@ -2402,6 +2480,8 @@ const EXTRA_KNOWN_OPTION_FLAGS = [
   "--format",
   "--forms",
   "--frequency",
+  "--fund-id",
+  "--has-13f",
   "--hedge-file",
   "--hedge-json",
   "--holdings-file",
@@ -2424,9 +2504,12 @@ const EXTRA_KNOWN_OPTION_FLAGS = [
   "--keys",
   "--kind",
   "--label",
+  "--letter-id",
+  "--letter-type",
   "--limit",
   "--live",
   "--lookback",
+  "--manager-id",
   "--max-events",
   "--max-hedges",
   "--maxHedges",
@@ -2435,6 +2518,8 @@ const EXTRA_KNOWN_OPTION_FLAGS = [
   "--method",
   "--metric",
   "--min-abs-z-score",
+  "--min-letters",
+  "--min-theses",
   "--min-z-score",
   "--minAbsZScore",
   "--min_z_score",
@@ -2452,6 +2537,7 @@ const EXTRA_KNOWN_OPTION_FLAGS = [
   "--optimizer-json",
   "--org-id",
   "--overall-risk",
+  "--out",
   "--output",
   "--path",
   "--penalty-max",
@@ -2459,6 +2545,8 @@ const EXTRA_KNOWN_OPTION_FLAGS = [
   "--period",
   "--period-ended-from",
   "--period-ended-to",
+  "--period-from",
+  "--period-to",
   "--persona",
   "--plan",
   "--point-limit",
@@ -2468,11 +2556,15 @@ const EXTRA_KNOWN_OPTION_FLAGS = [
   "--portfolio-id",
   "--print",
   "--profile",
+  "--published-from",
+  "--published-to",
   "--q",
+  "--quarter",
   "--query",
   "--query-file",
   "--query-json",
   "--range",
+  "--relationship",
   "--report-date",
   "--request-id",
   "--request-summary",
@@ -2482,6 +2574,7 @@ const EXTRA_KNOWN_OPTION_FLAGS = [
   "--scenario-key",
   "--scopes",
   "--section",
+  "--sha",
   "--side",
   "--signal",
   "--since",
@@ -2493,6 +2586,7 @@ const EXTRA_KNOWN_OPTION_FLAGS = [
   "--stance",
   "--statement",
   "--status",
+  "--strategy",
   "--stream-id",
   "--submission-file-limit",
   "--success-url",
@@ -2503,6 +2597,7 @@ const EXTRA_KNOWN_OPTION_FLAGS = [
   "--ticker",
   "--tickers",
   "--token",
+  "--top-k",
   "--topics",
   "--trace-id",
   "--transport",
@@ -2521,6 +2616,7 @@ const EXTRA_KNOWN_OPTION_FLAGS = [
   "--weighting",
   "--weighting-mode",
   "--window",
+  "--year",
 ] as const
 
 function wantsHelp() {
@@ -2796,6 +2892,17 @@ const AGENT_CONTEXT_COMMAND_OVERRIDES: Record<string, AgentContextCommandOverrid
   "filings render": { requiredFlags: ["--ticker|--cik"], examples: ["secapi filings render --ticker AAPL --form 10-K"] },
   "filings search": { examples: ["secapi filings search --ticker AAPL --form 10-K --limit 5"] },
   "facts get": { requiredFlags: ["--tag"], examples: ["secapi facts get --ticker AAPL --tag Revenues --taxonomy us-gaap"] },
+  "fund-letters list": { examples: ["secapi fund-letters list --ticker AAPL --period 2025Q1"] },
+  "fund-letters search": { requiredFlags: ["--q|--query"], examples: ["secapi fund-letters search --q \"variant perception\" --limit 10"] },
+  "fund-letters semantic": { requiredFlags: ["--q|--query"], examples: ["secapi fund-letters semantic --q \"durable pricing power\" --top-k 10"] },
+  "fund-letters get": { requiredFlags: ["--letter-id"], examples: ["secapi fund-letters get --letter-id ltr_abc123"] },
+  "fund-letters document": { requiredFlags: ["--letter-id"], examples: ["secapi fund-letters document --letter-id ltr_abc123 --format markdown", "secapi fund-letters document --letter-id ltr_abc123 --format pdf --out letter.pdf"] },
+  "fund-letters theses": { examples: ["secapi fund-letters theses --ticker AAPL --relationship long,added"] },
+  "fund-letters managers": { examples: ["secapi fund-letters managers --has-13f true --min-letters 4", "secapi fund-letters managers --manager-id mgr_abc123"] },
+  "fund-letters overview": { requiredFlags: ["--manager-id"], examples: ["secapi fund-letters overview --manager-id mgr_abc123"] },
+  "fund-letters funds": { examples: ["secapi fund-letters funds --manager-id mgr_abc123"] },
+  "fund-letters companies": { examples: ["secapi fund-letters companies --min-theses 3"] },
+  "fund-letters changes": { examples: ["secapi fund-letters changes --since 2026-07-01T00:00:00Z --types letter.published,thesis.extracted"] },
   health: { auth: "none", examples: ["secapi health"] },
   login: { auth: "optional_api_key", mutates: true, output: "json", examples: ["secapi login", "secapi login --print"] },
   "schedule add": { auth: "none", mutates: true, output: "json", requiredFlags: ["--when", "--run"], examples: ['secapi schedule add --when "every weekday 7am" --run "filings latest --ticker AAPL" --notify-webhook https://example.com/hook'] },
@@ -2872,7 +2979,7 @@ const AGENT_CONTEXT_COMMAND_OVERRIDES: Record<string, AgentContextCommandOverrid
   "support bundle": { mutates: false, examples: ["secapi support bundle --request-id req_..."] },
   "streams create": { mutates: true, examples: ["secapi streams create --event-types artifact.created --transport poll"] },
   "streams events": { requiredFlags: ["--stream-id"], examples: ["secapi streams events --stream-id strm_... --limit 10"] },
-  "streams watch": { requiredFlags: ["--stream-id"], examples: ["secapi streams watch --stream-id strm_... --forms 10-K,8-K --max-events 5"] },
+  "streams watch": { requiredFlags: ["--stream-id"], examples: ["secapi streams watch --stream-id strm_... --max-events 5"] },
   "traces get": { requiredFlags: ["--trace-id"], examples: ["secapi traces get --trace-id trc_..."] },
   "traces list": { requiredFlags: ["--ids"], examples: ["secapi traces list --ids trc_1,trc_2"] },
   "usage show": { output: "human_or_json", examples: ["secapi usage show", "secapi usage show --json=false"] },
@@ -4309,18 +4416,14 @@ async function main() {
     }
     await runStreamWatch({
       streamId,
-      forms: getListFlag("--forms"),
-      tickers: getListFlag("--tickers"),
       maxEvents: getNumberFlag("--max-events"),
       rich: renderRich,
       theme: activeTheme,
       write: (line) => process.stdout.write(`${line}\n`),
       writeError: (line) => process.stderr.write(`${line}\n`),
-      openStream: (id, forms, tickers, callbacks) => {
+      openStream: (id, callbacks) => {
         const stream = apiClient.streamFilings({
           streamId: id,
-          forms,
-          tickers,
           onFiling: callbacks.onFiling,
           onConnected: callbacks.onConnected,
           onRateLimited: callbacks.onRateLimited,
@@ -5007,6 +5110,206 @@ async function main() {
     return
   }
 
+  // --- Fund Letters commands (Track F) ---
+  if (group === "fund-letters" && command === "list") {
+    print(await apiClient.listFundLetters({
+      manager_id: getFlag("--manager-id"),
+      fund_id: getFlag("--fund-id"),
+      ticker: getFlag("--ticker"),
+      cik: getFlag("--cik"),
+      letter_type: getEnumFlag("--letter-type", ["hedge_fund_letter", "registered_fund_letter"], "fund-letter type"),
+      source: getEnumFlag("--source", ["fund_website", "edgar", "aggregator"], "fund-letter source"),
+      distribution: getEnumFlag("--distribution", ["public_record", "fund_published", "third_party"], "fund-letter distribution"),
+      period: getFlag("--period"),
+      year: getNumberFlag("--year"),
+      quarter: getNumberFlag("--quarter"),
+      published_from: getFlag("--published-from"),
+      published_to: getFlag("--published-to"),
+      since: getFlag("--since"),
+      sort: getFlag("--sort"),
+      cursor: getFlag("--cursor"),
+      limit: getNumberFlag("--limit"),
+      view: getResponseViewFlag(),
+    }))
+    return
+  }
+
+  if (group === "fund-letters" && command === "search") {
+    const q = getFlag("--q") ?? getFlag("--query")
+    if (!q) throw new Error("--q or --query is required")
+    // Final /search contract (see sdk-js FundLetterSearchParams): the list
+    // filters MINUS cik/since/sort/cursor/view — relevance-ranked top-N.
+    print(await apiClient.searchFundLetters({
+      q,
+      manager_id: getFlag("--manager-id"),
+      fund_id: getFlag("--fund-id"),
+      ticker: getFlag("--ticker"),
+      letter_type: getEnumFlag("--letter-type", ["hedge_fund_letter", "registered_fund_letter"], "fund-letter type"),
+      source: getEnumFlag("--source", ["fund_website", "edgar", "aggregator"], "fund-letter source"),
+      distribution: getEnumFlag("--distribution", ["public_record", "fund_published", "third_party"], "fund-letter distribution"),
+      period: getFlag("--period"),
+      year: getNumberFlag("--year"),
+      quarter: getNumberFlag("--quarter"),
+      published_from: getFlag("--published-from"),
+      published_to: getFlag("--published-to"),
+      limit: getNumberFlag("--limit"),
+    }))
+    return
+  }
+
+  if (group === "fund-letters" && command === "semantic") {
+    const q = getFlag("--q") ?? getFlag("--query")
+    if (!q) throw new Error("--q or --query is required")
+    // Final /semantic contract (see sdk-js FundLetterSemanticParams): the same
+    // exact-period filter set as /search plus top_k — no period_from/period_to.
+    print(await apiClient.semanticSearchFundLetters({
+      q,
+      top_k: getNumberFlag("--top-k"),
+      manager_id: getFlag("--manager-id"),
+      fund_id: getFlag("--fund-id"),
+      ticker: getFlag("--ticker"),
+      letter_type: getEnumFlag("--letter-type", ["hedge_fund_letter", "registered_fund_letter"], "fund-letter type"),
+      source: getEnumFlag("--source", ["fund_website", "edgar", "aggregator"], "fund-letter source"),
+      distribution: getEnumFlag("--distribution", ["public_record", "fund_published", "third_party"], "fund-letter distribution"),
+      period: getFlag("--period"),
+      year: getNumberFlag("--year"),
+      quarter: getNumberFlag("--quarter"),
+      published_from: getFlag("--published-from"),
+      published_to: getFlag("--published-to"),
+    }))
+    return
+  }
+
+  if (group === "fund-letters" && command === "get") {
+    const letterId = getFlag("--letter-id") ?? getFlag("--id")
+    if (!letterId) throw new Error("Usage: secapi fund-letters get --letter-id <ltr_...>")
+    print(await apiClient.getFundLetter(letterId, { view: getResponseViewFlag() }))
+    return
+  }
+
+  if (group === "fund-letters" && command === "document") {
+    const letterId = getFlag("--letter-id") ?? getFlag("--id")
+    if (!letterId) throw new Error("Usage: secapi fund-letters document --letter-id <ltr_...> [--format pdf|markdown] [--out <file>]")
+    const format = getEnumFlag("--format", ["pdf", "markdown"], "fund-letter document format") ?? "markdown"
+    const sha = getFlag("--sha")
+    const outPath = getFlag("--out")
+    if (format === "markdown") {
+      if (outPath) throw new Error("--out is only supported with --format pdf (markdown prints JSON; use --output <file> to redirect it)")
+      print(await apiClient.getFundLetterDocument(letterId, { format: "markdown", sha }))
+      return
+    }
+    const redirect = await apiClient.getFundLetterDocument(letterId, { format: "pdf", sha }) as FundLetterDocumentRedirect
+    if (!outPath) {
+      print(redirect)
+      return
+    }
+    const download = await fetch(redirect.url)
+    if (!download.ok) {
+      throw new Error(`Downloading the letter PDF failed with status ${download.status} (${redirect.url})`)
+    }
+    const bytes = new Uint8Array(await download.arrayBuffer())
+    mkdirSync(dirname(outPath), { recursive: true })
+    writeFileSync(outPath, bytes)
+    print({
+      object: "fund_letter_document_download",
+      letterId,
+      format: "pdf",
+      url: redirect.url,
+      path: outPath,
+      bytes: bytes.byteLength,
+    })
+    return
+  }
+
+  if (group === "fund-letters" && command === "theses") {
+    print(await apiClient.listFundLetterTheses({
+      ticker: getFlag("--ticker"),
+      cik: getFlag("--cik"),
+      manager_id: getFlag("--manager-id"),
+      fund_id: getFlag("--fund-id"),
+      letter_id: getFlag("--letter-id"),
+      relationship: getListFlag("--relationship"),
+      stance: getEnumFlag("--stance", ["bullish", "bearish", "mixed", "neutral"], "fund-letter thesis stance"),
+      conviction: getEnumFlag("--conviction", ["high", "medium", "low", "unknown"], "fund-letter thesis conviction"),
+      period: getFlag("--period"),
+      period_from: getFlag("--period-from"),
+      period_to: getFlag("--period-to"),
+      since: getFlag("--since"),
+      sort: getFlag("--sort"),
+      cursor: getFlag("--cursor"),
+      limit: getNumberFlag("--limit"),
+      view: getResponseViewFlag(),
+    }))
+    return
+  }
+
+  if (group === "fund-letters" && command === "managers") {
+    const managerId = getFlag("--manager-id")
+    if (managerId) {
+      print(await apiClient.getFundLetterManager(managerId, { view: getResponseViewFlag() }))
+      return
+    }
+    print(await apiClient.listFundLetterManagers({
+      q: getFlag("--q") ?? getFlag("--query"),
+      strategy: getFlag("--strategy"),
+      has_13f: readBooleanFlag("--has-13f"),
+      min_letters: getNumberFlag("--min-letters"),
+      sort: getFlag("--sort"),
+      cursor: getFlag("--cursor"),
+      limit: getNumberFlag("--limit"),
+      view: getResponseViewFlag(),
+    }))
+    return
+  }
+
+  if (group === "fund-letters" && command === "overview") {
+    const managerId = getFlag("--manager-id") ?? getFlag("--id")
+    if (!managerId) throw new Error("Usage: secapi fund-letters overview --manager-id <mgr_...>")
+    print(await apiClient.getFundManagerOverview(managerId))
+    return
+  }
+
+  if (group === "fund-letters" && command === "funds") {
+    const fundId = getFlag("--fund-id")
+    if (fundId) {
+      print(await apiClient.getFundLetterFund(fundId, { view: getResponseViewFlag() }))
+      return
+    }
+    print(await apiClient.listFundLetterFunds({
+      manager_id: getFlag("--manager-id"),
+      q: getFlag("--q") ?? getFlag("--query"),
+      cursor: getFlag("--cursor"),
+      limit: getNumberFlag("--limit"),
+      view: getResponseViewFlag(),
+    }))
+    return
+  }
+
+  if (group === "fund-letters" && command === "companies") {
+    print(await apiClient.listFundLetterCompanies({
+      q: getFlag("--q") ?? getFlag("--query"),
+      min_theses: getNumberFlag("--min-theses"),
+      period: getFlag("--period"),
+      sort: getFlag("--sort"),
+      cursor: getFlag("--cursor"),
+      limit: getNumberFlag("--limit"),
+      view: getResponseViewFlag(),
+    }))
+    return
+  }
+
+  if (group === "fund-letters" && command === "changes") {
+    print(await apiClient.listFundLetterChanges({
+      since: getFlag("--since"),
+      types: getListFlag("--types"),
+      ticker: getFlag("--ticker"),
+      manager_id: getFlag("--manager-id"),
+      cursor: getFlag("--cursor"),
+      limit: getNumberFlag("--limit"),
+    }))
+    return
+  }
+
   if (group === "funds" && command === "nport-holdings") {
     print(await apiClient.nportHoldings({
       ticker: getFlag("--ticker"),
@@ -5231,7 +5534,7 @@ async function main() {
       enrich: getEnumFlag("--enrich", ["true", "false"], "situations enrich"),
       cursor: getNumberFlag("--cursor"),
       limit: getNumberFlag("--limit"),
-      ...macroResponseParams(),
+      response_mode: getSituationResponseModeFlag(),
     }))
     return
   }
@@ -5347,17 +5650,6 @@ async function main() {
     return
   }
 
-  if (group === "strategies" && command === "regime-screen") {
-    print(await apiClient.strategyRegimeScreen({
-      country: getFlag("--country"),
-      category: getFlag("--category"),
-      window: getFlag("--window"),
-      lookback: getFlag("--lookback"),
-      limit: getNumberFlag("--limit"),
-    }))
-    return
-  }
-
   // --- Factor commands ---
   if (group === "factors" && command === "history") {
     const factorKey = getFlag("--factor") ?? getFlag("--factor-key") ?? getFlag("--key")
@@ -5409,16 +5701,6 @@ async function main() {
       portfolioId: getFlag("--portfolio-id"),
       keys: getListFlag("--keys"),
       ...factorResponseParams(),
-    }))
-    return
-  }
-
-  if (group === "factors" && command === "screen") {
-    print(await apiClient.factorScreen({
-      category: getFlag("--category"),
-      window: getFlag("--window"),
-      lookback: getFlag("--lookback"),
-      limit: getNumberFlag("--limit"),
     }))
     return
   }
@@ -5993,8 +6275,7 @@ async function main() {
     "Compatibility alias: omni-sec",
     "",
     "Start here:",
-    "  secapi health                         # reachability check; credentials optional, configured credentials are sent",
-    "  secapi doctor                         # diagnose base URL, auth source, health, and optional account context",
+    "  secapi doctor                         # diagnose base URL, auth, health, account, and MCP setup",
     "  secapi examples                       # starter workflows for humans and agents",
     "  secapi agent-context                  # machine-readable command inventory for agents",
     "  secapi support bundle                 # redacted setup + doctor bundle for support handoffs",
@@ -6032,8 +6313,7 @@ async function main() {
     "  --request-summary                    # print request metadata JSON to stderr",
     "",
     "Environment:",
-    "  SECAPI_API_KEY is sent as x-api-key. SECAPI_BEARER_TOKEN is for bearer-authenticated commands.",
-    "  SECAPI_BASE_URL, SECAPI_PROFILE, SECAPI_CONFIG_FILE configure the endpoint and no-secret profiles.",
+    "  SECAPI_API_KEY, SECAPI_BEARER_TOKEN, SECAPI_BASE_URL, SECAPI_PROFILE, SECAPI_CONFIG_FILE",
     `  Use ${STDIN_FLAG_NAME} or ${STDIN_BEARER_FLAG_NAME} for CI/agents; never pass credentials as argv flags.`,
   ]
 
@@ -6160,6 +6440,20 @@ async function main() {
     "  secapi artifacts export --artifact-id art_... --format json",
     "  secapi artifacts reconcile --artifact-id art_...",
     "",
+    "  # Fund letters (investor letters parsed into per-company theses)",
+    "  secapi fund-letters list --ticker AAPL --period 2025Q1",
+    "  secapi fund-letters search --q \"variant perception\" --limit 10",
+    "  secapi fund-letters semantic --q \"durable pricing power\" --top-k 10",
+    "  secapi fund-letters get --letter-id ltr_abc123",
+    "  secapi fund-letters document --letter-id ltr_abc123 --format markdown",
+    "  secapi fund-letters document --letter-id ltr_abc123 --format pdf --out letter.pdf",
+    "  secapi fund-letters theses --ticker AAPL --relationship long,added",
+    "  secapi fund-letters managers --has-13f true --min-letters 4",
+    "  secapi fund-letters overview --manager-id mgr_abc123",
+    "  secapi fund-letters funds --manager-id mgr_abc123",
+    "  secapi fund-letters companies --min-theses 3",
+    "  secapi fund-letters changes --since 2026-07-01T00:00:00Z --types letter.published,thesis.extracted",
+    "",
     "  # Macro",
     "  secapi macro search --q inflation --country US",
     "  secapi macro high-signal-pack --country US",
@@ -6175,10 +6469,9 @@ async function main() {
     "  secapi factors returns --keys MOMENTUM,VALUE --window 1m",
     "  secapi factors history --factor VALUE --range 1y --include trust,series",
     "  secapi factors sparklines --keys MOMENTUM,VALUE --range 1y --points 64",
-    "  secapi factors returns-intraday --window 1m",
-    "  secapi factors dashboard --country US --category style --ticker AAPL",
-    "  secapi factors screen --category style --limit 10",
-    "  secapi factors extreme-moves --category style --window 1d --min-z-score 2 --limit 10",
+  "  secapi factors returns-intraday --window 1m",
+  "  secapi factors dashboard --country US --category style --ticker AAPL",
+  "  secapi factors extreme-moves --category style --window 1d --min-z-score 2 --limit 10",
     "  secapi factors extreme-pairs --category style --window 1m --min-z-score 1 --limit 10",
     "  secapi factors valuations --category style --signal tailwind --sort opportunity_score --limit 10",
     "  secapi factors valuation-stocks --factor VALUE --stance beneficiaries --limit 25",
@@ -6199,11 +6492,10 @@ async function main() {
     "  secapi portfolio hedge --holdings-file holdings.json --objective min_drawdown --constraints-json '{\"maxHedges\":2}'",
     "  secapi portfolio optimize --holdings-file holdings.json --objective regime_aware --constraints-json '{\"maxCandidates\":3}'",
     "  secapi portfolio stress-test --holdings-file holdings.json --scenario-key higher_for_longer",
-    "",
-    "  # Factor strategies",
-    "  secapi strategies factor-rotation --country US --category style --limit 5",
-    "  secapi strategies regime-screen --country US --lookback 6m",
-    "",
+  "",
+  "  # Factor strategies",
+  "  secapi strategies factor-rotation --country US --category style --limit 5",
+  "",
     "  # Stocks",
     "  secapi stocks loadings --ticker AAPL",
     "",

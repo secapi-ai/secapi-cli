@@ -1,4 +1,4 @@
-// Skill shortcuts — the 9 @secapi/skills workflows as guided `secapi` recipes.
+// Skill shortcuts — the public @secapi/skills workflows as guided `secapi` recipes.
 //
 // Each shortcut expands into an ordered list of real `secapi` commands (a
 // "run-view" the REPL renders, DeepSearch-style). `{ticker}` / `{country}` /
@@ -113,18 +113,6 @@ export const SKILL_SHORTCUTS: SkillShortcut[] = [
       { label: "Analyze", command: "portfolio analyze --holdings-file {holdings} --response-mode compact" },
       { label: "Optimize (factor-neutral)", command: "portfolio optimize --holdings-file {holdings} --objective factor_neutral" },
       { label: "Stress test", command: "portfolio stress-test --holdings-file {holdings}" },
-    ],
-  },
-  {
-    slash: "regime-screen",
-    title: "Regime-aware screen",
-    summary: "Regime screen + factor rotation against the current macro regime.",
-    arg: "none",
-    skill: "run-regime-aware-screen",
-    steps: [
-      { label: "Macro regimes", command: "macro regimes --response-mode compact" },
-      { label: "Regime screen", command: "strategies regime-screen --response-mode compact" },
-      { label: "Factor rotation", command: "strategies factor-rotation --response-mode compact" },
     ],
   },
   {
