@@ -88,9 +88,10 @@ secapi examples --json=false
 ```
 
 Run `secapi` without arguments from an interactive terminal to open the
-terminal interface. Commands write JSON to standard output by default;
-`--output <file>` writes normal JSON or raw output to a file with owner-only
-permissions.
+terminal interface. Interactive resource commands render human-readable cards;
+use `--json` when you need parseable output for scripts. Non-interactive and
+piped output is JSON by default. `--output <file>` writes normal JSON or raw
+output to a file with owner-only permissions.
 
 ## Failures and retries
 
