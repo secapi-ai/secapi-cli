@@ -1,7 +1,7 @@
 {
   "name": "@secapi/cli",
   "version": "1.4.0",
-  "description": "SEC API CLI for SEC data shaped for investors and agents",
+  "description": "Command-line client for source-backed SEC filings and financial data",
   "type": "module",
   "bin": {
     "secapi": "dist/index.js",
@@ -36,7 +36,7 @@
     "mcp"
   ],
   "license": "MIT",
-  "homepage": "https://secapi.ai/developers",
+  "homepage": "https://docs.secapi.ai",
   "bugs": {
     "url": "https://docs.secapi.ai/support"
   },
