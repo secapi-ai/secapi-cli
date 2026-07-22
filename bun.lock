@@ -5,7 +5,7 @@
     "": {
       "name": "@secapi/cli",
       "devDependencies": {
-        "@secapi/sdk-js": "^1.2.0",
+        "@secapi/sdk-js": "^1.3.0",
         "@types/node": "^24.10.1",
         "@types/react": "^19.1.6",
         "ink": "^6.0.0",
@@ -17,7 +17,7 @@
   "packages": {
     "@alcalzone/ansi-tokenize": ["@alcalzone/ansi-tokenize@0.2.5", "", { "dependencies": { "ansi-styles": "^6.2.1", "is-fullwidth-code-point": "^5.0.0" } }, "sha512-3NX/MpTdroi0aKz134A6RC2Gb2iXVECN4QaAXnvCIxxIm3C3AVB1mkUe8NaaiyvOpDfsrqWhYtj+Q6a62RrTsw=="],
 
-    "@secapi/sdk-js": ["@secapi/sdk-js@1.2.0", "", { "dependencies": { "zod": "^4.4.3" } }, "sha512-u2othU2y+nqhgyi56OIQWwXYRisDg0WixKqTBxzC8fhrVJqRZdWR6iGcBKOSvDRXKvVVWb1hRyjRsi8E8woAhQ=="],
+    "@secapi/sdk-js": ["@secapi/sdk-js@1.3.0", "", { "dependencies": { "zod": "^4.4.3" } }, "sha512-0JUP3HF+ApHMCnOteXYnRTS8li0Cp5wwPbXFCJmNZdIxm1g6XrQjLx0x9m++iBb9APWxy9NECqHHJfl3GU9AtQ=="],
 
     "@types/node": ["@types/node@24.13.2", "", { "dependencies": { "undici-types": "~7.18.0" } }, "sha512-fRa09kZTgu8o71KFcDjUFuc7F+dEbZYZmkI0mg5YBTRs0yMKjYHsq/c0urDKeDb+D5qVgXOdFcuu+DZPKOITwA=="],
 
