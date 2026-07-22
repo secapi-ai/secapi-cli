@@ -1,7 +1,7 @@
 {
   "name": "@secapi/cli",
   "version": "2.0.0",
-  "description": "SEC API CLI for SEC data shaped for investors and agents",
+  "description": "Command-line client for SEC filings, financial statements, ownership, and issuer data",
   "type": "module",
   "bin": {
     "secapi": "dist/index.js",
