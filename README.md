@@ -1,6 +1,6 @@
 # SEC API CLI
 
-`@secapi/cli` is the command-line client for retrieving source-backed SEC filings, filing data, and account context from a terminal or agent runner.
+SEC API provides programmatic access to SEC filings and filing data. `@secapi/cli` is its command-line client for terminals and agent runners.
 
 ## Install and retrieve a filing
 
@@ -16,7 +16,7 @@ The CLI sends `SECAPI_API_KEY` as `x-api-key` to `https://api.secapi.ai` and cal
 
 ## Compatibility and support
 
-Node.js and npm are required. The preferred executable is `secapi`; `omni-sec` remains a compatibility alias. See the [CLI guide](https://docs.secapi.ai/cli) and [API reference](https://docs.secapi.ai/api-reference), check [status](https://status.secapi.ai), or contact [support](https://secapi.ai/support).
+Node.js and npm are required. The preferred executable is `secapi`; `omni-sec` remains a compatibility alias. See the [CLI guide](https://docs.secapi.ai/cli) and [API reference](https://docs.secapi.ai/api-reference), review [pricing](https://secapi.ai/pricing), check [status](https://status.secapi.ai), or contact [support](https://secapi.ai/support).
 
 ## Inspect and configure
 
