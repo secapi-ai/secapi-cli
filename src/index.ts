@@ -883,72 +883,6 @@ function getFactorExtremePairSortFlag(name = "--sort"): "abs_z_score" | "abs_spr
   return getEnumFlagFromValue<"abs_z_score" | "abs_spread_return">(name, raw.trim().toLowerCase().replace(/-/g, "_"), ["abs_z_score", "abs_spread_return"], "factor extreme pair sort")
 }
 
-function getFactorValuationSideFlag(name: "--side" | "--signal"): "tailwind" | "headwind" | "neutral" | "all" | undefined {
-  const raw = getUniqueFlag(name)
-  if (raw === undefined) return undefined
-  return getEnumFlagFromValue<"tailwind" | "headwind" | "neutral" | "all">(name, raw.trim().toLowerCase(), ["tailwind", "headwind", "neutral", "all"], "factor valuation side")
-}
-
-function getFactorValuationSortFlag(name = "--sort"): "opportunity_score" | "abs_z_score" | "factor_key" | undefined {
-  const raw = getUniqueFlag(name)
-  if (raw === undefined) return undefined
-  return getEnumFlagFromValue<"opportunity_score" | "abs_z_score" | "factor_key">(name, raw.trim().toLowerCase().replace(/-/g, "_"), ["opportunity_score", "abs_z_score", "factor_key"], "factor valuation sort")
-}
-
-function getFactorValuationWeightingModeFlag(name: "--weighting-mode" | "--weighting"): "long_short_equal" | "long_leg_focus" | "short_leg_focus" | undefined {
-  const raw = getUniqueFlag(name)
-  if (raw === undefined) return undefined
-  const aliases: Record<string, "long_short_equal" | "long_leg_focus" | "short_leg_focus"> = {
-    equal_weight: "long_short_equal",
-    equal_weighted: "long_short_equal",
-    long_short: "long_short_equal",
-    long_short_equal: "long_short_equal",
-    long_short_equal_weight: "long_short_equal",
-    long: "long_leg_focus",
-    long_only: "long_leg_focus",
-    long_leg: "long_leg_focus",
-    long_leg_focus: "long_leg_focus",
-    short: "short_leg_focus",
-    short_only: "short_leg_focus",
-    short_leg: "short_leg_focus",
-    short_leg_focus: "short_leg_focus",
-  }
-  const normalized = raw.trim().toLowerCase().replace(/-/g, "_")
-  const mapped = aliases[normalized]
-  if (mapped) return mapped
-  throw new Error(`${name} must be one of: long_short_equal, long_leg_focus, short_leg_focus (factor valuation weighting mode)`)
-}
-
-function getFactorValuationStockStanceFlag(name: "--stance" | "--side" | "--direction"): "beneficiaries" | "at_risk" | "both" | undefined {
-  const raw = getUniqueFlag(name)
-  if (raw === undefined) return undefined
-  const aliases: Record<string, "beneficiaries" | "at_risk" | "both"> = {
-    beneficiary: "beneficiaries",
-    beneficiaries: "beneficiaries",
-    long: "beneficiaries",
-    winners: "beneficiaries",
-    opportunity: "beneficiaries",
-    opportunities: "beneficiaries",
-    at_risk: "at_risk",
-    risk: "at_risk",
-    risks: "at_risk",
-    short: "at_risk",
-    losers: "at_risk",
-    both: "both",
-    all: "both",
-  }
-  const normalized = raw.trim().toLowerCase().replace(/-/g, "_")
-  const mapped = aliases[normalized]
-  if (mapped) return mapped
-  throw new Error(`${name} must be one of: beneficiaries, at_risk, both (factor valuation stock stance)`)
-}
-
-function getFactorValuationStockSortFlag(name = "--sort"): "score" | "abs_beta" | "symbol" | undefined {
-  const raw = getUniqueFlag(name)
-  if (raw === undefined) return undefined
-  return getEnumFlagFromValue<"score" | "abs_beta" | "symbol">(name, raw.trim().toLowerCase().replace(/-/g, "_"), ["score", "abs_beta", "symbol"], "factor valuation stock sort")
-}
-
 function getFactorSparklineMetricFlag(name = "--metric"): "scaled_return" | "pure_return" | "raw_return" | "z_score" | undefined {
   const raw = getUniqueFlag(name)
   if (raw === undefined) return undefined
@@ -1854,16 +1788,19 @@ const COMMAND_HELP: Record<string, CommandHelp> = {
     examples: ["secapi fund-letters theses --ticker AAPL --relationship long,added", "secapi fund-letters theses --manager-id mgr_abc123 --stance bullish --period 2025Q2"],
   },
   "fund-letters managers": {
-    usage: "secapi fund-letters managers [--q <query>] [--strategy <strategy>] [--has-13f true|false] [--min-letters <n>] [--manager-id <mgr_...>]",
-    summary: "List letter-writing managers with coverage stats and 13F cross-links, or fetch one manager profile with --manager-id.",
-    flags: ["--q <query>", "--query <query>", "--strategy <strategy>", "--has-13f true|false", "--min-letters <n>", "--sort <sort>", "--manager-id <id>", "--cursor <cursor>", "--limit <n>", "--view <mode>"],
-    examples: ["secapi fund-letters managers --q greenhaven", "secapi fund-letters managers --has-13f true --min-letters 4", "secapi fund-letters managers --manager-id mgr_abc123"],
+    usage: "secapi fund-letters managers [--q <query>] [--ticker <symbol>] [--theme <theme>] [--strategy <strategy>] [--has-13f true|false] [--period <YYYYQn>] [--sort <sort>] [--manager-id <mgr_...>]",
+    summary: "Browse the fund directory: managers with coverage stats, reference links, and the latest-13F summary — by fund/CIO name, ticker held, theme, strategy, or 13F quarter; or fetch one manager profile with --manager-id. Directory filters are server-side flag-gated.",
+    flags: ["--q <query>", "--query <query>", "--ticker <symbol>", "--cik <cik>", "--theme <theme>", "--strategy <strategy>", "--has-13f true|false", "--min-letters <n>", "--min-positions <n>", "--publishes-letters true|false", "--period <YYYYQn>", "--sort aum_desc|positions_desc|letters_desc|name_asc", "--manager-id <id>", "--cursor <cursor>", "--limit <n>", "--view <mode>"],
+    examples: ["secapi fund-letters managers --q greenhaven", "secapi fund-letters managers --ticker NVDA --sort aum_desc", "secapi fund-letters managers --theme value --period 2025Q1", "secapi fund-letters managers --manager-id mgr_abc123"],
   },
   "fund-letters overview": {
-    usage: "secapi fund-letters overview --manager-id <mgr_...>",
-    summary: "Fund Overview briefing for one manager: canonical name, description, founders, coverage, latest-letter highlights.",
-    flags: ["--manager-id <mgr_...>  Required. Merged manager ids resolve via aliases."],
-    examples: ["secapi fund-letters overview --manager-id mgr_abc123"],
+    usage: "secapi fund-letters overview --manager-id <mgr_...> [--include positions]",
+    summary: "Fund Overview briefing for one manager: canonical name, description, founders, coverage, latest-letter highlights. --include positions adds the latest 13F's top-10 positions.",
+    flags: [
+      "--manager-id <mgr_...>  Required. Merged manager ids resolve via aliases.",
+      "--include <list>        Comma-separated opt-in enrichments: positions (latest-13F top-10 as latest13F).",
+    ],
+    examples: ["secapi fund-letters overview --manager-id mgr_abc123", "secapi fund-letters overview --manager-id mgr_abc123 --include positions"],
   },
   "fund-letters funds": {
     usage: "secapi fund-letters funds [--manager-id <id>] [--q <query>] [--fund-id <fnd_...>]",
@@ -1926,10 +1863,10 @@ const COMMAND_HELP: Record<string, CommandHelp> = {
     examples: ["secapi situations summary --situation-id sit_abc123"],
   },
   "situations watch": {
-    usage: "secapi situations watch [--situation-ids <ids>] [--types <types>] [--tickers <tickers>] (--email <address> | --use-org-webhooks) [--name <name>]",
-    summary: "Create a durable Special Situations monitor. Choose direct email or explicitly acknowledge delivery through configured organization-level webhook or stream destinations. Broad watches emit lifecycle snapshots; exact situation watches also carry filing provenance.",
+    usage: "secapi situations watch [--situation-ids <ids>] [--types <types>] [--tickers <tickers>] [--email <address> | --use-org-webhooks] [--name <name>]",
+    summary: "Create a durable Special Situations monitor. API keys create filter-only watches; delivery activation requires bearer auth and can use direct email or configured organization-level webhook or stream destinations.",
     flags: ["--situation-ids <ids>", "--types <types>", "--subtypes <subtypes>", "--statuses <statuses>", "--tickers <tickers>", "--sectors <sectors>", "--email <address>", "--use-org-webhooks", "--name <name>"],
-    examples: ["secapi situations watch --tickers AAPL,MSFT --types merger,tender_offer --use-org-webhooks", "secapi situations watch --situation-ids sit_abc123 --email you@example.com"],
+    examples: ["secapi situations watch --tickers AAPL,MSFT --types merger,tender_offer", "SECAPI_BEARER_TOKEN=... secapi situations watch --situation-ids sit_abc123 --email you@example.com"],
   },
   "situations underwrite": {
     usage: "secapi situations underwrite --situation-id <id>",
@@ -2056,12 +1993,6 @@ const COMMAND_HELP: Record<string, CommandHelp> = {
     summary: "Fetch factor exposure loadings for one or more symbols.",
     flags: ["--symbols <comma-separated symbols>", "--keys <factor keys>", "--view default|agent|compact|standard|verbose"],
     examples: ["secapi factors exposures --symbols AAPL,MSFT --view agent"],
-  },
-  "factors valuations": {
-    usage: "secapi factors valuations [--keys <factor_keys>] [--side tailwind|headwind|neutral|all]",
-    summary: "Rank factor-level valuation opportunities and risks.",
-    flags: ["--keys <factor keys>", "--side <side>", "--sort opportunity_score|abs_z_score|factor_key", "--format json|csv"],
-    examples: ["secapi factors valuations --keys VALUE,MOMENTUM --side all"],
   },
   "portfolio analyze": {
     usage: "secapi portfolio analyze --holdings-json <json> | --holdings-file <path>",
@@ -2191,7 +2122,7 @@ const GROUP_HELP: Record<string, string[]> = {
   skills: ["skills list", "skills run"],
   diagnostics: ["doctor", "diagnostics request", "diagnostics deliveries-summary"],
   entities: ["entities resolve"],
-  factors: ["factors exposures", "factors valuations"],
+  factors: ["factors exposures"],
   filings: ["filings search", "filings latest", "filings events", "filings diff", "filings transcripts", "filings guidance", "filings coverage"],
   "fund-letters": ["fund-letters list", "fund-letters search", "fund-letters semantic", "fund-letters get", "fund-letters document", "fund-letters theses", "fund-letters managers", "fund-letters overview", "fund-letters funds", "fund-letters companies", "fund-letters changes"],
   macro: ["macro search", "macro indicators", "macro high-signal-pack", "macro releases", "macro calendar", "macro forecasts", "macro regimes", "macro credit-ratings", "macro credit-rating", "macro overview", "macro all", "macro company-exposure"],
@@ -2296,8 +2227,6 @@ const IMPLEMENTED_COMMAND_KEYS = new Set([
   "factors returns-intraday",
   "factors similarity-pack",
   "factors sparklines",
-  "factors valuation-stocks",
-  "factors valuations",
   "filings coverage",
   "filings diff",
   "filings events",
@@ -2886,8 +2815,6 @@ const AGENT_CONTEXT_COMMAND_OVERRIDES: Record<string, AgentContextCommandOverrid
   "factors related-stocks": { requiredFlags: ["--ticker|--symbol"], examples: ["secapi factors related-stocks --ticker AAPL --limit 10"] },
   "factors similarity-pack": { requiredFlags: ["--ticker|--symbol"], examples: ["secapi factors similarity-pack --ticker AAPL --candidates MSFT,NVDA"] },
   "factors sparklines": { output: "json_or_csv", examples: ["secapi factors sparklines --keys VALUE,MOMENTUM --points 32"] },
-  "factors valuation-stocks": { output: "json_or_csv", examples: ["secapi factors valuation-stocks --factor VALUE --stance both --format csv"] },
-  "factors valuations": { output: "json_or_csv", examples: ["secapi factors valuations --keys VALUE,MOMENTUM --side all"] },
   "filings latest": { requiredFlags: ["--ticker|--cik"], examples: ["secapi filings latest --ticker AAPL --form 10-K"] },
   "filings render": { requiredFlags: ["--ticker|--cik"], examples: ["secapi filings render --ticker AAPL --form 10-K"] },
   "filings search": { examples: ["secapi filings search --ticker AAPL --form 10-K --limit 5"] },
@@ -2899,7 +2826,7 @@ const AGENT_CONTEXT_COMMAND_OVERRIDES: Record<string, AgentContextCommandOverrid
   "fund-letters document": { requiredFlags: ["--letter-id"], examples: ["secapi fund-letters document --letter-id ltr_abc123 --format markdown", "secapi fund-letters document --letter-id ltr_abc123 --format pdf --out letter.pdf"] },
   "fund-letters theses": { examples: ["secapi fund-letters theses --ticker AAPL --relationship long,added"] },
   "fund-letters managers": { examples: ["secapi fund-letters managers --has-13f true --min-letters 4", "secapi fund-letters managers --manager-id mgr_abc123"] },
-  "fund-letters overview": { requiredFlags: ["--manager-id"], examples: ["secapi fund-letters overview --manager-id mgr_abc123"] },
+  "fund-letters overview": { requiredFlags: ["--manager-id"], examples: ["secapi fund-letters overview --manager-id mgr_abc123", "secapi fund-letters overview --manager-id mgr_abc123 --include positions"] },
   "fund-letters funds": { examples: ["secapi fund-letters funds --manager-id mgr_abc123"] },
   "fund-letters companies": { examples: ["secapi fund-letters companies --min-theses 3"] },
   "fund-letters changes": { examples: ["secapi fund-letters changes --since 2026-07-01T00:00:00Z --types letter.published,thesis.extracted"] },
@@ -2953,7 +2880,7 @@ const AGENT_CONTEXT_COMMAND_OVERRIDES: Record<string, AgentContextCommandOverrid
   "monitors delete": { mutates: true, requiredFlags: ["--monitor-id"], examples: ["secapi monitors delete --monitor-id mon_..."] },
   "monitors get": { requiredFlags: ["--monitor-id"], examples: ["secapi monitors get --monitor-id mon_..."] },
   "monitors matches": { requiredFlags: ["--monitor-id"], examples: ["secapi monitors matches --monitor-id mon_... --limit 10"] },
-  "situations watch": { mutates: true, requiredFlags: ["--situation-ids|--types|--tickers|--sectors|--statuses|--subtypes", "--email|--use-org-webhooks"], examples: ["secapi situations watch --tickers AAPL,MSFT --types merger,tender_offer --use-org-webhooks"] },
+  "situations watch": { mutates: true, requiredFlags: ["--situation-ids|--types|--tickers|--sectors|--statuses|--subtypes"], examples: ["secapi situations watch --tickers AAPL,MSFT --types merger,tender_offer"] },
   "owners 13f": { requiredFlags: ["--cik"], examples: ["secapi owners 13f --cik 0001067983 --limit 25"] },
   "owners compare-13f": { requiredFlags: ["--cik"], examples: ["secapi owners compare-13f --cik 0001067983"] },
   "portfolio analyze": { requiredFlags: ["--holdings-json|--holdings-file"], examples: ["secapi portfolio analyze --holdings-file holdings.json --benchmark-label SPY --benchmark-holdings-file benchmark.json --keys VALUE,QUALITY"] },
@@ -4464,7 +4391,7 @@ async function main() {
     const tickers = getListFlag("--tickers")
     const sectors = getListFlag("--sectors")
     if (![situationIds, types, subtypes, statuses, tickers, sectors].some((value) => value?.length)) {
-      throw new Error("Usage: secapi situations watch --situation-ids <ids> | --types <types> | --tickers <tickers> (--email <address> | --use-org-webhooks)")
+      throw new Error("Usage: secapi situations watch --situation-ids <ids> | --types <types> | --tickers <tickers> [--email <address> | --use-org-webhooks]")
     }
     const filters = {
       ...(situationIds?.length ? { situationIds } : {}),
@@ -4474,25 +4401,41 @@ async function main() {
       ...(tickers?.length ? { tickers } : {}),
       ...(sectors?.length ? { sectors } : {}),
     }
-    const email = getFlag("--email")
+    const emailFlagProvided = args.some((arg) => arg === "--email" || arg.startsWith("--email="))
+    const email = emailFlagProvided ? getStringFlag("--email") : undefined
     const useOrganizationWebhooks = hasFlag("--use-org-webhooks")
-    if (Boolean(email) === useOrganizationWebhooks) {
-      throw new Error("Choose exactly one delivery destination: --email <address> or --use-org-webhooks")
+    if (Boolean(email) && useOrganizationWebhooks) {
+      throw new Error("Choose at most one delivery destination: --email <address> or --use-org-webhooks")
     }
+    if ((email || useOrganizationWebhooks) && !wantsDryRun && !credentials.bearerToken) {
+      throw new Error("Situation watch delivery activation requires SECAPI_BEARER_TOKEN, OMNI_DATASTREAM_BEARER_TOKEN, or --bearer-token-stdin. Omit delivery flags to create an API-key-compatible filter-only watch.")
+    }
+    const delivery = email
+      ? { type: "email" as const, config: { to: email } }
+      : useOrganizationWebhooks
+        ? { type: "webhook" as const, config: { organizationEventFanout: true as const } }
+        : undefined
     const body = {
       name: getFlag("--name") ?? "Special Situations watch",
       query: "situations.watch",
       searchMode: "situation" as const,
       filters,
-      delivery: email
-        ? { type: "email" as const, config: { to: email } }
-        : { type: "webhook" as const, config: { organizationEventFanout: true as const } },
+      ...(delivery ? { delivery } : {}),
     }
     if (wantsDryRun) {
-      mutationDryRun("situations watch", { method: "POST", path: "/v1/monitors", body })
+      mutationDryRun("situations watch", { method: "POST", path: "/v1/situations/watchlists", body })
       return
     }
-    renderer.resource("monitors", await apiClient.createMonitor(body))
+    const watchClient = delivery ? humanClient(credentials) : apiClient
+    renderer.resource("monitors", await watchClient.watchSituations({
+      name: body.name,
+      filters: filters as never,
+      delivery: email
+        ? { email }
+        : useOrganizationWebhooks
+          ? { organizationWebhook: true as const }
+          : undefined,
+    }))
     return
   }
 
@@ -5254,6 +5197,14 @@ async function main() {
       strategy: getFlag("--strategy"),
       has_13f: readBooleanFlag("--has-13f"),
       min_letters: getNumberFlag("--min-letters"),
+      // Fund Directory filters (server-side flag-gated; ignored until the
+      // directory is enabled).
+      ticker: getFlag("--ticker"),
+      cik: getFlag("--cik"),
+      theme: getFlag("--theme"),
+      min_positions: getNumberFlag("--min-positions"),
+      publishes_letters: readBooleanFlag("--publishes-letters"),
+      period: getFlag("--period"),
       sort: getFlag("--sort"),
       cursor: getFlag("--cursor"),
       limit: getNumberFlag("--limit"),
@@ -5264,8 +5215,8 @@ async function main() {
 
   if (group === "fund-letters" && command === "overview") {
     const managerId = getFlag("--manager-id") ?? getFlag("--id")
-    if (!managerId) throw new Error("Usage: secapi fund-letters overview --manager-id <mgr_...>")
-    print(await apiClient.getFundManagerOverview(managerId))
+    if (!managerId) throw new Error("Usage: secapi fund-letters overview --manager-id <mgr_...> [--include positions]")
+    print(await apiClient.getFundManagerOverview(managerId, { include: getFlag("--include") }))
     return
   }
 
@@ -5736,51 +5687,6 @@ async function main() {
       limit: getNumberFlag("--limit"),
       ...factorResponseParams(),
     }))
-    return
-  }
-
-  if (group === "factors" && command === "valuations") {
-    const params = {
-      keys: getListFlag("--keys") ?? getListFlag("--factors"),
-      category: getFlag("--category"),
-      window: getFlag("--window"),
-      lookback: getFlag("--lookback"),
-      side: getFactorValuationSideFlag("--side"),
-      signal: getFactorValuationSideFlag("--signal"),
-      sort: getFactorValuationSortFlag(),
-      weighting_mode: getFactorValuationWeightingModeFlag("--weighting-mode"),
-      weighting: getFactorValuationWeightingModeFlag("--weighting"),
-      limit: getNumberFlag("--limit"),
-      response_mode: getFactorResponseModeFlag("--response-mode") ?? getFactorViewResponseModeFlag("--view"),
-      include: getListFlag("--include") ?? getListFlag("--expand"),
-    }
-    if (getFlag("--format") === "csv") printRaw(await apiClient.factorValuationsCsv(params))
-    else print(await apiClient.factorValuations(params))
-    return
-  }
-
-  if (group === "factors" && command === "valuation-stocks") {
-    const params = {
-      factor: getFlag("--factor"),
-      factorKey: getFlag("--factor-key") ?? getFlag("--factorKey"),
-      key: getFlag("--key"),
-      keys: getListFlag("--keys") ?? getListFlag("--factors"),
-      category: getFlag("--category"),
-      window: getFlag("--window"),
-      lookback: getFlag("--lookback"),
-      signal: getFactorValuationSideFlag("--signal"),
-      weighting_mode: getFactorValuationWeightingModeFlag("--weighting-mode"),
-      weighting: getFactorValuationWeightingModeFlag("--weighting"),
-      stance: getFactorValuationStockStanceFlag("--stance"),
-      side: getFactorValuationStockStanceFlag("--side"),
-      direction: getFactorValuationStockStanceFlag("--direction"),
-      sort: getFactorValuationStockSortFlag(),
-      limit: getNumberFlag("--limit"),
-      response_mode: getFactorResponseModeFlag("--response-mode") ?? getFactorViewResponseModeFlag("--view"),
-      include: getListFlag("--include") ?? getListFlag("--expand"),
-    }
-    if (getFlag("--format") === "csv") printRaw(await apiClient.factorValuationStocksCsv(params))
-    else print(await apiClient.factorValuationStocks(params))
     return
   }
 
@@ -6473,8 +6379,6 @@ async function main() {
   "  secapi factors dashboard --country US --category style --ticker AAPL",
   "  secapi factors extreme-moves --category style --window 1d --min-z-score 2 --limit 10",
     "  secapi factors extreme-pairs --category style --window 1m --min-z-score 1 --limit 10",
-    "  secapi factors valuations --category style --signal tailwind --sort opportunity_score --limit 10",
-    "  secapi factors valuation-stocks --factor VALUE --stance beneficiaries --limit 25",
     "  secapi factors pairs --factor1 VALUE --factor2 MOMENTUM --window 1m",
     "  secapi factors pair-history --factor1 VALUE --factor2 MOMENTUM --include series",
     "  secapi factors decomposition --ticker AAPL",

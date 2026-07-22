@@ -127,9 +127,7 @@ beforeAll(() => {
         body: request.method === "GET" || request.method === "HEAD" ? "" : await request.text(),
       })
       if (url.searchParams.get("format") === "csv") {
-        const body = url.pathname === "/v1/factors/valuations/stocks"
-          ? "rank,symbol,factor_key\n1,MSFT,VALUE\n"
-          : "rank,factor_key\n1,VALUE\n"
+        const body = "rank,factor_key\n1,VALUE\n"
         return new Response(body, {
           headers: { ...responseHeaders, "content-type": "text/csv; charset=utf-8" },
         })
@@ -736,7 +734,7 @@ describe("CLI version and search commands", () => {
       expect(result.stdout).toContain("Commands:")
       expect(result.stdout).toContain("secapi config profiles")
       expect(result.stdout).toContain("secapi filings latest --ticker AAPL --form 10-K")
-      expect(result.stdout).toContain("secapi factors valuations")
+      expect(result.stdout).not.toContain("secapi factors valuations")
       expect(result.stdout.split("\n").length).toBeGreaterThan(100)
       expect(result.stderr).toBe("")
       assertNoSecretLeak(result.stdout, result.stderr)
@@ -915,6 +913,9 @@ describe("CLI version and search commands", () => {
     expect(listIndex).toBeGreaterThanOrEqual(0)
     expect(issuesIndex).toBeGreaterThan(listIndex)
     expect(issueIndex).toBeGreaterThan(issuesIndex)
+    expect(result.stdout).toContain("secapi situations feed")
+    expect(result.stdout).not.toContain("secapi situations rss")
+    expect(result.stdout).not.toContain("secapi situations feed-rss")
     expect(result.stderr).toBe("")
     expect(requests).toHaveLength(0)
   })
@@ -2505,13 +2506,13 @@ describe("CLI version and search commands", () => {
     expect(requests).toHaveLength(0)
   })
 
-  test("situations watch creates a typed durable monitor without legacy webhook URL delivery", async () => {
+  test("situations watch creates a delivery-backed monitor through the situation alias with bearer auth", async () => {
     const result = await runCli([
       "situations", "watch", "--name", "Acquisition watch", "--types", "merger,tender_offer", "--tickers", "AAPL,MSFT", "--email", "you@example.com",
-    ], { env: { SECAPI_API_KEY: "secapi_live_ENV_BACKED_AUTH" } })
+    ], { env: { SECAPI_BEARER_TOKEN: "bearer_ENV_BACKED_AUTH" } })
 
     expect(result.status).toBe(0)
-    expect(requests[0]?.path).toBe("/v1/monitors")
+    expect(requests[0]?.path).toBe("/v1/situations/watchlists")
     expect(requests[0]?.method).toBe("POST")
     expect(JSON.parse(requests[0]?.body ?? "{}")).toEqual({
       name: "Acquisition watch",
@@ -2522,6 +2523,44 @@ describe("CLI version and search commands", () => {
     })
   })
 
+  test("situations watch supports filter-only API-key creation", async () => {
+    const result = await runCli([
+      "situations", "watch", "--name", "Acquisition watch", "--types", "merger,tender_offer", "--tickers", "AAPL,MSFT",
+    ], { env: { SECAPI_API_KEY: "secapi_live_ENV_BACKED_AUTH" } })
+
+    expect(result.status).toBe(0)
+    expect(requests[0]?.path).toBe("/v1/situations/watchlists")
+    expect(requests[0]?.method).toBe("POST")
+    expect(JSON.parse(requests[0]?.body ?? "{}")).toEqual({
+      name: "Acquisition watch",
+      query: "situations.watch",
+      searchMode: "situation",
+      filters: { types: ["merger", "tender_offer"], tickers: ["AAPL", "MSFT"] },
+    })
+  })
+
+  test("situations watch rejects delivery activation when only API-key auth is configured", async () => {
+    const result = await runCli([
+      "situations", "watch", "--name", "Acquisition watch", "--types", "merger", "--email", "you@example.com",
+    ], { env: { SECAPI_API_KEY: "secapi_live_ENV_BACKED_AUTH" } })
+
+    expect(result.status).not.toBe(0)
+    expect(result.stderr).toContain("delivery activation requires SECAPI_BEARER_TOKEN")
+    expect(requests).toHaveLength(0)
+  })
+
+  test("situations watch rejects missing email values instead of creating filter-only watches", async () => {
+    for (const argv of [
+      ["situations", "watch", "--types", "merger", "--email"],
+      ["situations", "watch", "--types", "merger", "--email="],
+    ]) {
+      const result = await runCli(argv, { env: { SECAPI_API_KEY: "secapi_live_ENV_BACKED_AUTH" } })
+      expect(result.status).not.toBe(0)
+      expect(result.stderr).toContain("--email requires a value")
+      expect(requests).toHaveLength(0)
+    }
+  })
+
   test("situations watch requires at least one Situation selector and supports dry runs", async () => {
     const missingSelector = await runCli(["situations", "watch"], {
       env: { SECAPI_API_KEY: "secapi_live_ENV_BACKED_AUTH" },
@@ -2530,32 +2569,52 @@ describe("CLI version and search commands", () => {
     expect(missingSelector.stderr).toContain("--situation-ids")
     expect(requests).toHaveLength(0)
 
-    const dryRun = await runCli(["situations", "watch", "--situation-id", "sit_abc123", "--use-org-webhooks", "--dry-run"], {
+    const dryRun = await runCli(["situations", "watch", "--situation-id", "sit_abc123", "--dry-run"], {
       env: { SECAPI_API_KEY: "secapi_live_ENV_BACKED_AUTH" },
     })
     expect(dryRun.status).toBe(0)
     expect(requests).toHaveLength(0)
+    expect(JSON.parse(dryRun.stdout).request.path).toBe("/v1/situations/watchlists")
     expect(JSON.parse(dryRun.stdout).request.body).toEqual({
       name: "Special Situations watch",
       query: "situations.watch",
       searchMode: "situation",
       filters: { situationIds: ["sit_abc123"] },
+    })
+
+    const emailDeliveryDryRun = await runCli(["situations", "watch", "--types", "merger", "--email", "you@example.com", "--dry-run"], {
+      env: { SECAPI_BEARER_TOKEN: "bearer_ENV_BACKED_AUTH" },
+    })
+    expect(emailDeliveryDryRun.status).toBe(0)
+    expect(requests).toHaveLength(0)
+    expect(JSON.parse(emailDeliveryDryRun.stdout).request.body).toEqual({
+      name: "Special Situations watch",
+      query: "situations.watch",
+      searchMode: "situation",
+      filters: { types: ["merger"] },
+      delivery: { type: "email", config: { to: "you@example.com" } },
+    })
+
+    const webhookDeliveryDryRun = await runCli(["situations", "watch", "--types", "merger", "--use-org-webhooks", "--dry-run"], {
+      env: { SECAPI_BEARER_TOKEN: "bearer_ENV_BACKED_AUTH" },
+    })
+    expect(webhookDeliveryDryRun.status).toBe(0)
+    expect(requests).toHaveLength(0)
+    expect(JSON.parse(webhookDeliveryDryRun.stdout).request.body).toEqual({
+      name: "Special Situations watch",
+      query: "situations.watch",
+      searchMode: "situation",
+      filters: { types: ["merger"] },
       delivery: { type: "webhook", config: { organizationEventFanout: true } },
     })
   })
 
-  test("situations watch requires an explicit delivery choice", async () => {
-    const missingDestination = await runCli(["situations", "watch", "--types", "merger"], {
-      env: { SECAPI_API_KEY: "secapi_live_ENV_BACKED_AUTH" },
-    })
-    expect(missingDestination.status).not.toBe(0)
-    expect(missingDestination.stderr).toContain("Choose exactly one delivery destination")
-
+  test("situations watch rejects conflicting delivery choices", async () => {
     const conflictingDestination = await runCli(["situations", "watch", "--types", "merger", "--email", "you@example.com", "--use-org-webhooks"], {
       env: { SECAPI_API_KEY: "secapi_live_ENV_BACKED_AUTH" },
     })
     expect(conflictingDestination.status).not.toBe(0)
-    expect(conflictingDestination.stderr).toContain("Choose exactly one delivery destination")
+    expect(conflictingDestination.stderr).toContain("Choose at most one delivery destination")
     expect(requests).toHaveLength(0)
   })
 
@@ -2586,6 +2645,17 @@ describe("CLI version and search commands", () => {
     expect(requests[0]?.path).toBe("/v1/filings/latest/sections/item_1a")
     expect(requests[0]?.searchParams.ticker).toBe("AAPL")
     expect(requests[0]?.searchParams.mode).toBe("compact")
+  })
+
+  test("intelligence earnings-preview CLI routes to the public SEC-derived endpoint", async () => {
+    const result = await runCli(["intelligence", "earnings-preview", "--ticker", "AAPL", "--view", "compact"], {
+      env: { SECAPI_API_KEY: "secapi_live_ENV_BACKED_AUTH" },
+    })
+
+    expect(result.status).toBe(0)
+    expect(requests[0]?.path).toBe("/v1/intelligence/earnings-preview")
+    expect(requests[0]?.searchParams.ticker).toBe("AAPL")
+    expect(requests[0]?.searchParams.view).toBe("compact")
   })
 
   test("unknown commands fail without echoing arbitrary flag values", async () => {
@@ -3205,148 +3275,6 @@ describe("CLI trace commands", () => {
     expect(result.stderr).toContain("--trace-id is required")
     expect(requests).toHaveLength(0)
     assertNoSecretLeak(result.stdout, result.stderr)
-  })
-})
-
-describe("CLI factor valuation commands", () => {
-  test("valuations forwards AI/DX aliases", async () => {
-    const result = await runCli([
-      "factors",
-      "valuations",
-      "--factors",
-      "VALUE,DIVIDEND_YIELD",
-      "--signal",
-      "TAILWIND",
-      "--weighting-mode",
-      "short-leg",
-      "--sort",
-      "ABS-Z-SCORE",
-      "--view",
-      "compact",
-      "--expand",
-      "trust",
-      "--limit",
-      "5",
-    ], {
-      env: { SECAPI_API_KEY: "secapi_live_ENV_BACKED_AUTH" },
-    })
-
-    expect(result.status).toBe(0)
-    expect(requests[0]?.path).toBe("/v1/factors/valuations")
-    expect(requests[0]?.searchParams.keys).toBe("VALUE,DIVIDEND_YIELD")
-    expect(requests[0]?.searchParams.signal).toBe("tailwind")
-    expect(requests[0]?.searchParams.weighting_mode).toBe("short_leg_focus")
-    expect(requests[0]?.searchParams.sort).toBe("abs_z_score")
-    expect(requests[0]?.searchParams.response_mode).toBe("compact")
-    expect(requests[0]?.searchParams.include).toBe("trust")
-    expect(requests[0]?.searchParams.limit).toBe("5")
-    expect(result.stdout).toContain("\"ok\": true")
-    assertNoSecretLeak(result.stdout, result.stderr)
-  })
-
-  test("valuations supports raw CSV export", async () => {
-    const result = await runCli([
-      "factors",
-      "valuations",
-      "--category",
-      "style",
-      "--format",
-      "csv",
-    ], {
-      env: { SECAPI_API_KEY: "secapi_live_ENV_BACKED_AUTH" },
-    })
-
-    expect(result.status).toBe(0)
-    expect(requests[0]?.path).toBe("/v1/factors/valuations")
-    expect(requests[0]?.searchParams.category).toBe("style")
-    expect(requests[0]?.searchParams.format).toBe("csv")
-    expect(result.stdout.startsWith("rank,factor_key\n")).toBe(true)
-    expect(result.stdout.startsWith("\"")).toBe(false)
-    assertNoSecretLeak(result.stdout, result.stderr)
-  })
-
-  test("valuation-stocks supports canonical stance and CSV export", async () => {
-    const result = await runCli([
-      "factors",
-      "valuation-stocks",
-      "--factor",
-      "VALUE",
-      "--stance",
-      "opportunity",
-      "--weighting-mode",
-      "equal-weighted",
-      "--sort",
-      "ABS-BETA",
-      "--format",
-      "csv",
-    ], {
-      env: { SECAPI_API_KEY: "secapi_live_ENV_BACKED_AUTH" },
-    })
-
-    expect(result.status).toBe(0)
-    expect(requests[0]?.path).toBe("/v1/factors/valuations/stocks")
-    expect(requests[0]?.searchParams.factor).toBe("VALUE")
-    expect(requests[0]?.searchParams.stance).toBe("beneficiaries")
-    expect(requests[0]?.searchParams.weighting_mode).toBe("long_short_equal")
-    expect(requests[0]?.searchParams.sort).toBe("abs_beta")
-    expect(requests[0]?.searchParams.format).toBe("csv")
-    expect(result.stdout.startsWith("rank,symbol,factor_key\n")).toBe(true)
-    expect(result.stdout.startsWith("\"")).toBe(false)
-    assertNoSecretLeak(result.stdout, result.stderr)
-  })
-
-  test("valuation commands reject unsupported enum flags locally", async () => {
-    const auth = { SECAPI_API_KEY: "secapi_live_ENV_BACKED_AUTH" }
-    const invalidSide = await runCli([
-      "factors",
-      "valuations",
-      "--side",
-      "sideways",
-    ], { env: auth })
-
-    expect(invalidSide.status).not.toBe(0)
-    expect(invalidSide.stderr).toContain("--side must be one of: tailwind, headwind, neutral, all")
-    expect(requests).toHaveLength(0)
-    assertNoSecretLeak(invalidSide.stdout, invalidSide.stderr)
-
-    requests = []
-    const invalidWeighting = await runCli([
-      "factors",
-      "valuations",
-      "--weighting-mode",
-      "balanced",
-    ], { env: auth })
-
-    expect(invalidWeighting.status).not.toBe(0)
-    expect(invalidWeighting.stderr).toContain("--weighting-mode must be one of: long_short_equal, long_leg_focus, short_leg_focus")
-    expect(requests).toHaveLength(0)
-    assertNoSecretLeak(invalidWeighting.stdout, invalidWeighting.stderr)
-
-    requests = []
-    const invalidStance = await runCli([
-      "factors",
-      "valuation-stocks",
-      "--stance",
-      "watchlist",
-    ], { env: auth })
-
-    expect(invalidStance.status).not.toBe(0)
-    expect(invalidStance.stderr).toContain("--stance must be one of: beneficiaries, at_risk, both")
-    expect(requests).toHaveLength(0)
-    assertNoSecretLeak(invalidStance.stdout, invalidStance.stderr)
-
-    requests = []
-    const invalidStockSort = await runCli([
-      "factors",
-      "valuation-stocks",
-      "--sort",
-      "opportunity_score",
-    ], { env: auth })
-
-    expect(invalidStockSort.status).not.toBe(0)
-    expect(invalidStockSort.stderr).toContain("--sort must be one of: score, abs_beta, symbol")
-    expect(requests).toHaveLength(0)
-    assertNoSecretLeak(invalidStockSort.stdout, invalidStockSort.stderr)
   })
 })
 
@@ -4368,8 +4296,8 @@ describe("CLI agent setup (init + agent-context)", () => {
     expect(detailByCommand.get("secapi situations watch")).toMatchObject({
       auth: "api_key",
       mutates: true,
-      requiredFlags: ["--situation-ids|--types|--tickers|--sectors|--statuses|--subtypes", "--email|--use-org-webhooks"],
-      examples: ["secapi situations watch --tickers AAPL,MSFT --types merger,tender_offer --use-org-webhooks"],
+      requiredFlags: ["--situation-ids|--types|--tickers|--sectors|--statuses|--subtypes"],
+      examples: ["secapi situations watch --tickers AAPL,MSFT --types merger,tender_offer"],
     })
     expect(detailByCommand.get("secapi agent bootstrap-token")).toMatchObject({
       auth: "bearer",
@@ -4387,10 +4315,7 @@ describe("CLI agent setup (init + agent-context)", () => {
       mutates: false,
       requiredFlags: ["--ticker|--cik"],
     })
-    expect(detailByCommand.get("secapi factors valuations")).toMatchObject({
-      output: "json_or_csv",
-      examples: ["secapi factors valuations --keys VALUE,MOMENTUM --side all"],
-    })
+    expect(detailByCommand.has("secapi factors valuations")).toBe(false)
     expect(detailByCommand.get("secapi factors decomposition")).toMatchObject({
       requiredFlags: ["--ticker|--symbol"],
       examples: ["secapi factors decomposition --ticker AAPL"],
@@ -4632,6 +4557,14 @@ describe("CLI fund-letters commands", () => {
     expect(result.status).toBe(0)
     expect(requests).toHaveLength(1)
     expect(requests[0]?.path).toBe("/v1/fund-letters/managers/mgr_abc123/overview")
+  })
+
+  test("fund-letters overview forwards --include positions (latest-13F top-10)", async () => {
+    const result = await runCli(["fund-letters", "overview", "--manager-id", "mgr_abc123", "--include", "positions"], authEnv)
+    expect(result.status).toBe(0)
+    expect(requests).toHaveLength(1)
+    expect(requests[0]?.path).toBe("/v1/fund-letters/managers/mgr_abc123/overview")
+    expect(requests[0]?.searchParams).toMatchObject({ include: "positions" })
   })
 
   test("fund-letters overview requires --manager-id", async () => {
