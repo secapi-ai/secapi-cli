@@ -1,6 +1,6 @@
 # SEC API CLI
 
-`@secapi/cli` is the command-line client for SEC API. Use it to retrieve filings, filing sections, statements, entity data, and account information from a terminal or an agent runner.
+`@secapi/cli` is the command-line interface for SEC API. Use it to retrieve filings, filing sections, statements, issuer data, and account information from a terminal, script, or agent runner.
 
 [Documentation](https://docs.secapi.ai) · [Pricing](https://secapi.ai/pricing) · [Get an API key](https://secapi.ai/signup) · [Support](https://secapi.ai/support) · [Status](https://status.secapi.ai)
 
@@ -12,7 +12,7 @@ export SECAPI_API_KEY="secapi_live_..."
 secapi filings latest --ticker AAPL --form 10-K
 ```
 
-The command writes JSON to stdout. The response identifies the filing and includes fields such as its form, filing date, accession number, and SEC source URL. Use `--json=false` in an interactive terminal when a compact human-readable summary is preferable.
+The command writes JSON to stdout. The response identifies the filing and includes its form, filing date, accession number, and SEC source URL. Carry those identifiers into the work that follows; a later filing can change a latest-filing result. Use `--json=false` in an interactive terminal when a compact human-readable summary is preferable.
 
 ## Start here
 
