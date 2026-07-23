@@ -38,7 +38,7 @@
   "license": "MIT",
   "homepage": "https://secapi.ai/developers",
   "bugs": {
-    "url": "https://docs.secapi.ai/support"
+    "url": "https://github.com/secapi-ai/secapi-cli/issues"
   },
   "repository": {
     "type": "git",
