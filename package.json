@@ -1,7 +1,7 @@
 {
   "name": "@secapi/cli",
   "version": "2.0.0",
-  "description": "Command-line client for SEC filings, financial statements, ownership, and issuer data",
+  "description": "Command-line interface for SEC filings, issuer records, statements, and ownership data",
   "type": "module",
   "bin": {
     "secapi": "dist/index.js",
@@ -38,7 +38,7 @@
   "license": "MIT",
   "homepage": "https://secapi.ai/developers",
   "bugs": {
-    "url": "https://docs.secapi.ai/support"
+    "url": "https://github.com/secapi-ai/secapi-cli/issues"
   },
   "repository": {
     "type": "git",
